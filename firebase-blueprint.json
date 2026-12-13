@@ -1,0 +1,272 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker document granting administrator privileges to a verified Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Customer, agent, or administrator account profile.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "city": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["customer", "agent", "admin"] },
+        "agentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "phone", "city", "role", "createdAt", "updatedAt"]
+    },
+    "Property": {
+      "title": "Property",
+      "description": "Curated residential listing in the Indian real-estate catalogue.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "projectName": { "type": "string", "maxLength": 140 },
+        "listingIntent": { "type": "string", "enum": ["buy", "rent"] },
+        "propertyType": { "type": "string", "enum": ["Apartment", "Villa", "Penthouse", "Row House", "Plot", "Studio"] },
+        "city": { "type": "string", "maxLength": 80 },
+        "locality": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 260 },
+        "price": { "type": "number" },
+        "bhk": { "type": "number" },
+        "bathrooms": { "type": "number" },
+        "carpetArea": { "type": "number" },
+        "builtUpArea": { "type": "number" },
+        "floorInfo": { "type": "string", "maxLength": 80 },
+        "parkingDetails": { "type": "string", "maxLength": 120 },
+        "possessionStatus": { "type": "string", "enum": ["Ready to Move", "Under Construction", "New Launch"] },
+        "listingStatus": { "type": "string", "enum": ["Active", "Sold", "Unavailable", "Draft"] },
+        "featured": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "amenities": { "type": "array" },
+        "images": { "type": "array" },
+        "coordinates": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "projectName",
+        "listingIntent",
+        "propertyType",
+        "city",
+        "locality",
+        "address",
+        "price",
+        "bhk",
+        "bathrooms",
+        "carpetArea",
+        "builtUpArea",
+        "floorInfo",
+        "parkingDetails",
+        "possessionStatus",
+        "listingStatus",
+        "featured",
+        "description",
+        "amenities",
+        "images",
+        "coordinates",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Unified buyer, visit, seller, or contact enquiry record.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "propertyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyTitle": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["property_enquiry", "visit_request", "seller_submission", "general_contact"] },
+        "preferredDate": { "type": "string", "maxLength": 30 },
+        "preferredTime": { "type": "string", "maxLength": 30 },
+        "requirements": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Visit Scheduled", "Negotiation", "Converted", "Closed"] },
+        "assignedAgentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedAgentEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "notes": { "type": "array" },
+        "followUpDate": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "fullName", "phone", "email", "source", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "Visit": {
+      "title": "Visit",
+      "description": "Scheduled property viewing record.",
+      "type": "object",
+      "properties": {
+        "enquiryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "customerPhone": { "type": "string", "maxLength": 24 },
+        "customerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "propertyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyTitle": { "type": "string", "maxLength": 160 },
+        "propertyLocation": { "type": "string", "maxLength": 200 },
+        "preferredDate": { "type": "string", "maxLength": 30 },
+        "preferredTime": { "type": "string", "maxLength": 30 },
+        "assignedAgentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedAgentEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Scheduled", "Rescheduled", "Completed", "Cancelled"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enquiryId",
+        "customerId",
+        "customerName",
+        "customerPhone",
+        "customerEmail",
+        "propertyId",
+        "propertyTitle",
+        "propertyLocation",
+        "preferredDate",
+        "preferredTime",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SellerSubmission": {
+      "title": "SellerSubmission",
+      "description": "Property owner submission for review and listing conversion.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "locality": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 260 },
+        "propertyType": { "type": "string", "enum": ["Apartment", "Villa", "Penthouse", "Row House", "Plot", "Studio"] },
+        "bhk": { "type": "number" },
+        "propertySize": { "type": "number" },
+        "expectedPrice": { "type": "number" },
+        "description": { "type": "string", "maxLength": 3000 },
+        "images": { "type": "array" },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected", "Converted"] },
+        "convertedPropertyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedEnquiryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "ownerName",
+        "phone",
+        "email",
+        "city",
+        "locality",
+        "address",
+        "propertyType",
+        "bhk",
+        "propertySize",
+        "expectedPrice",
+        "description",
+        "images",
+        "status",
+        "linkedEnquiryId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Agent": {
+      "title": "Agent",
+      "description": "Real-estate advisory agent profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "specialization": { "type": "string", "maxLength": 120 },
+        "cities": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "phone", "specialization", "cities", "active", "createdAt", "updatedAt"]
+    },
+    "Favourite": {
+      "title": "Favourite",
+      "description": "Customer saved favourite residence.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "propertyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "propertyId", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Customer or admin workflow notification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "link": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role marker documents checked by isAdmin()."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles partitioned by role (customer, agent, admin)."
+    },
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/Property" },
+      "description": "Publicly readable active property listings; admin-managed."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Customer enquiries accessible only to owner, assigned agent, or admin."
+    },
+    "/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/Visit" },
+      "description": "Scheduled visits accessible only to customer, assigned agent, or admin."
+    },
+    "/sellerSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/SellerSubmission" },
+      "description": "Owner property submissions accessible to submitter or admin."
+    },
+    "/agents/{agentId}": {
+      "schema": { "$ref": "#/entities/Agent" },
+      "description": "Agent directory managed by admins."
+    },
+    "/favourites/{favouriteId}": {
+      "schema": { "$ref": "#/entities/Favourite" },
+      "description": "Saved property favourites scoped to owning customer."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app notifications scoped to target user."
+    }
+  }
+}

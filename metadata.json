@@ -1,0 +1,6 @@
+{
+  "name": "Aangan Estates",
+  "description": "A curated Indian residential real estate platform for discovering homes, scheduling private viewings, and managing property advisory operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

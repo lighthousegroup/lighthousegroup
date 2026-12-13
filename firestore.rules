@@ -1,0 +1,467 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'lighthousegroup27@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'createdAt'])
+        && data.email is string
+        && data.email.size() > 0
+        && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'phone', 'city', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'city', 'role', 'agentId', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 24
+        && data.city is string && data.city.size() <= 80
+        && data.role in ['customer', 'agent', 'admin']
+        && (!('agentId' in data) || isValidId(data.agentId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProperty(data) {
+      return data.keys().hasAll([
+          'title', 'projectName', 'listingIntent', 'propertyType', 'city', 'locality',
+          'address', 'price', 'bhk', 'bathrooms', 'carpetArea', 'builtUpArea',
+          'floorInfo', 'parkingDetails', 'possessionStatus', 'listingStatus',
+          'featured', 'description', 'amenities', 'images', 'coordinates',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'projectName', 'listingIntent', 'propertyType', 'city', 'locality',
+          'address', 'price', 'bhk', 'bathrooms', 'carpetArea', 'builtUpArea',
+          'floorInfo', 'parkingDetails', 'possessionStatus', 'listingStatus',
+          'featured', 'description', 'amenities', 'images', 'coordinates',
+          'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.projectName is string && data.projectName.size() <= 140
+        && data.listingIntent in ['buy', 'rent']
+        && data.propertyType in ['Apartment', 'Villa', 'Penthouse', 'Row House', 'Plot', 'Studio']
+        && data.city is string && data.city.size() > 0 && data.city.size() <= 80
+        && data.locality is string && data.locality.size() > 0 && data.locality.size() <= 120
+        && data.address is string && data.address.size() <= 260
+        && data.price is number && data.price > 0
+        && data.bhk is number && data.bhk >= 0 && data.bhk <= 20
+        && data.bathrooms is number && data.bathrooms >= 0 && data.bathrooms <= 20
+        && data.carpetArea is number && data.carpetArea > 0
+        && data.builtUpArea is number && data.builtUpArea >= 0
+        && data.floorInfo is string && data.floorInfo.size() <= 80
+        && data.parkingDetails is string && data.parkingDetails.size() <= 120
+        && data.possessionStatus in ['Ready to Move', 'Under Construction', 'New Launch']
+        && data.listingStatus in ['Active', 'Sold', 'Unavailable', 'Draft']
+        && data.featured is bool
+        && data.description is string && data.description.size() <= 4000
+        && data.amenities is list && data.amenities.size() <= 25
+        && (data.amenities.size() == 0 || data.amenities[0] is string)
+        && data.images is list && data.images.size() <= 10
+        && (data.images.size() == 0 || data.images[0] is string)
+        && data.coordinates is map
+        && data.coordinates.keys().hasAll(['lat', 'lng'])
+        && data.coordinates.keys().hasOnly(['lat', 'lng'])
+        && data.coordinates.lat is number
+        && data.coordinates.lng is number
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll(['customerId', 'fullName', 'phone', 'email', 'source', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'customerId', 'fullName', 'phone', 'email', 'propertyId', 'propertyTitle',
+          'source', 'preferredDate', 'preferredTime', 'requirements', 'status',
+          'assignedAgentId', 'assignedAgentEmail', 'notes', 'followUpDate',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.customerId)
+        && data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 100
+        && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 24
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && (!('propertyId' in data) || isValidId(data.propertyId))
+        && (!('propertyTitle' in data) || (data.propertyTitle is string && data.propertyTitle.size() <= 160))
+        && data.source in ['property_enquiry', 'visit_request', 'seller_submission', 'general_contact']
+        && (!('preferredDate' in data) || (data.preferredDate is string && data.preferredDate.size() <= 30))
+        && (!('preferredTime' in data) || (data.preferredTime is string && data.preferredTime.size() <= 30))
+        && (!('requirements' in data) || (data.requirements is string && data.requirements.size() <= 1500))
+        && data.status in ['New', 'Contacted', 'Visit Scheduled', 'Negotiation', 'Converted', 'Closed']
+        && (!('assignedAgentId' in data) || isValidId(data.assignedAgentId))
+        && (!('assignedAgentEmail' in data) || (data.assignedAgentEmail is string && data.assignedAgentEmail.size() <= 160))
+        && data.notes is list && data.notes.size() <= 50
+        && (data.notes.size() == 0 || data.notes[0] is map)
+        && (!('followUpDate' in data) || (data.followUpDate is string && data.followUpDate.size() <= 30))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVisit(data) {
+      return data.keys().hasAll([
+          'enquiryId', 'customerId', 'customerName', 'customerPhone', 'customerEmail',
+          'propertyId', 'propertyTitle', 'propertyLocation', 'preferredDate',
+          'preferredTime', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enquiryId', 'customerId', 'customerName', 'customerPhone', 'customerEmail',
+          'propertyId', 'propertyTitle', 'propertyLocation', 'preferredDate',
+          'preferredTime', 'assignedAgentId', 'assignedAgentEmail', 'status',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.enquiryId)
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 24
+        && data.customerEmail is string && data.customerEmail.size() > 0 && data.customerEmail.size() <= 160
+        && isValidId(data.propertyId)
+        && data.propertyTitle is string && data.propertyTitle.size() > 0 && data.propertyTitle.size() <= 160
+        && data.propertyLocation is string && data.propertyLocation.size() > 0 && data.propertyLocation.size() <= 200
+        && data.preferredDate is string && data.preferredDate.size() > 0 && data.preferredDate.size() <= 30
+        && data.preferredTime is string && data.preferredTime.size() > 0 && data.preferredTime.size() <= 30
+        && (!('assignedAgentId' in data) || isValidId(data.assignedAgentId))
+        && (!('assignedAgentEmail' in data) || (data.assignedAgentEmail is string && data.assignedAgentEmail.size() <= 160))
+        && data.status in ['Scheduled', 'Rescheduled', 'Completed', 'Cancelled']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSellerSubmission(data) {
+      return data.keys().hasAll([
+          'userId', 'ownerName', 'phone', 'email', 'city', 'locality', 'address',
+          'propertyType', 'bhk', 'propertySize', 'expectedPrice', 'description',
+          'images', 'status', 'linkedEnquiryId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'ownerName', 'phone', 'email', 'city', 'locality', 'address',
+          'propertyType', 'bhk', 'propertySize', 'expectedPrice', 'description',
+          'images', 'status', 'convertedPropertyId', 'linkedEnquiryId',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.ownerName is string && data.ownerName.size() > 0 && data.ownerName.size() <= 100
+        && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 24
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && data.city is string && data.city.size() > 0 && data.city.size() <= 80
+        && data.locality is string && data.locality.size() > 0 && data.locality.size() <= 120
+        && data.address is string && data.address.size() <= 260
+        && data.propertyType in ['Apartment', 'Villa', 'Penthouse', 'Row House', 'Plot', 'Studio']
+        && data.bhk is number && data.bhk >= 0 && data.bhk <= 20
+        && data.propertySize is number && data.propertySize >= 100
+        && data.expectedPrice is number && data.expectedPrice >= 100000
+        && data.description is string && data.description.size() > 0 && data.description.size() <= 3000
+        && data.images is list && data.images.size() <= 10
+        && (data.images.size() == 0 || data.images[0] is string)
+        && data.status in ['Pending', 'Approved', 'Rejected', 'Converted']
+        && (!('convertedPropertyId' in data) || isValidId(data.convertedPropertyId))
+        && isValidId(data.linkedEnquiryId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgent(data) {
+      return data.keys().hasAll(['name', 'email', 'phone', 'specialization', 'cities', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'email', 'phone', 'specialization', 'cities', 'active', 'createdAt', 'updatedAt'])
+        && (!('userId' in data) || isValidId(data.userId))
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 24
+        && data.specialization is string && data.specialization.size() <= 120
+        && data.cities is list && data.cities.size() <= 15
+        && (data.cities.size() == 0 || data.cities[0] is string)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavourite(data) {
+      return data.keys().hasAll(['userId', 'propertyId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'propertyId', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidId(data.propertyId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'read', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'message', 'read', 'link', 'createdAt'])
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.message is string && data.message.size() > 0 && data.message.size() <= 400
+        && data.read is bool
+        && (!('link' in data) || (data.link is string && data.link.size() <= 200))
+        && data.createdAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminId) && isAdmin() && isValidAdminMarker(incoming());
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isEmailVerified() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isEmailVerified()
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role == 'customer'
+            && incoming().email == request.auth.token.email
+            && !('agentId' in incoming())
+          )
+        );
+      allow update: if isValidId(userId)
+        && isEmailVerified()
+        && isValidUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'city', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /properties/{propertyId} {
+      allow get: if isValidId(propertyId)
+        && (existing().listingStatus in ['Active', 'Sold', 'Unavailable'] || isAdmin());
+      allow list: if existing().listingStatus in ['Active', 'Sold', 'Unavailable'] || isAdmin();
+      allow create: if isValidId(propertyId)
+        && isAdmin()
+        && isValidProperty(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(propertyId)
+        && isAdmin()
+        && isValidProperty(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(propertyId) && isAdmin();
+    }
+
+    match /enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isEmailVerified() && (
+        isAdmin()
+        || existing().customerId == request.auth.uid
+        || existing().assignedAgentEmail == request.auth.token.email
+      );
+      allow list: if isEmailVerified() && (
+        isAdmin()
+        || existing().customerId == request.auth.uid
+        || existing().assignedAgentEmail == request.auth.token.email
+      );
+      allow create: if isValidId(enquiryId)
+        && isEmailVerified()
+        && isValidEnquiry(incoming())
+        && incoming().customerId == request.auth.uid
+        && incoming().status in ['New', 'Visit Scheduled']
+        && incoming().notes.size() == 0
+        && !('assignedAgentId' in incoming())
+        && !('assignedAgentEmail' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('propertyId' in incoming()) || exists(/databases/$(database)/documents/properties/$(incoming().propertyId)));
+      allow update: if isValidId(enquiryId)
+        && isEmailVerified()
+        && isValidEnquiry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().customerId == existing().customerId
+        && incoming().source == existing().source
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().assignedAgentEmail == request.auth.token.email
+            && existing().status != 'Closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'followUpDate', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(enquiryId) && isAdmin();
+    }
+
+    match /visits/{visitId} {
+      allow get: if isValidId(visitId) && isEmailVerified() && (
+        isAdmin()
+        || existing().customerId == request.auth.uid
+        || existing().assignedAgentEmail == request.auth.token.email
+      );
+      allow list: if isEmailVerified() && (
+        isAdmin()
+        || existing().customerId == request.auth.uid
+        || existing().assignedAgentEmail == request.auth.token.email
+      );
+      allow create: if isValidId(visitId)
+        && isEmailVerified()
+        && isValidVisit(incoming())
+        && incoming().customerId == request.auth.uid
+        && incoming().status == 'Scheduled'
+        && !('assignedAgentId' in incoming())
+        && !('assignedAgentEmail' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
+      allow update: if isValidId(visitId)
+        && isEmailVerified()
+        && isValidVisit(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().customerId == existing().customerId
+        && incoming().propertyId == existing().propertyId
+        && incoming().enquiryId == existing().enquiryId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().assignedAgentEmail == request.auth.token.email
+            && existing().status != 'Completed'
+            && existing().status != 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'preferredDate', 'preferredTime', 'notes', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(visitId) && isAdmin();
+    }
+
+    match /sellerSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isEmailVerified() && (
+        isAdmin()
+        || existing().userId == request.auth.uid
+      );
+      allow list: if isEmailVerified() && (
+        isAdmin()
+        || existing().userId == request.auth.uid
+      );
+      allow create: if isValidId(submissionId)
+        && isEmailVerified()
+        && isValidSellerSubmission(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Pending'
+        && !('convertedPropertyId' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(submissionId)
+        && isAdmin()
+        && isValidSellerSubmission(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    match /agents/{agentId} {
+      allow get: if isValidId(agentId) && isEmailVerified() && (
+        isAdmin()
+        || existing().userId == request.auth.uid
+        || existing().email == request.auth.token.email
+      );
+      allow list: if isEmailVerified() && (
+        isAdmin()
+        || existing().email == request.auth.token.email
+      );
+      allow create: if isValidId(agentId)
+        && isAdmin()
+        && isValidAgent(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(agentId)
+        && isEmailVerified()
+        && isValidAgent(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().email == request.auth.token.email
+            && (!('userId' in existing()) || existing().userId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'updatedAt'])
+            && incoming().userId == request.auth.uid
+          )
+        );
+      allow delete: if isValidId(agentId) && isAdmin();
+    }
+
+    match /favourites/{favouriteId} {
+      allow get: if isValidId(favouriteId)
+        && isEmailVerified()
+        && (
+          (resource == null && favouriteId.split('_')[0] == request.auth.uid)
+          || (resource != null && existing().userId == request.auth.uid)
+        );
+      allow list: if isEmailVerified()
+        && existing().userId == request.auth.uid;
+      allow create: if isValidId(favouriteId)
+        && isEmailVerified()
+        && isValidFavourite(incoming())
+        && incoming().userId == request.auth.uid
+        && favouriteId == (request.auth.uid + '_' + incoming().propertyId)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
+      allow delete: if isValidId(favouriteId)
+        && isEmailVerified()
+        && existing().userId == request.auth.uid;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && isEmailVerified()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isEmailVerified()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId)
+        && isEmailVerified()
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().userId == request.auth.uid);
+      allow update: if isValidId(notificationId)
+        && isEmailVerified()
+        && isValidNotification(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+  }
+}
