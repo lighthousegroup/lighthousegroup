@@ -368,7 +368,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInAdminUsername = useCallback(async (usernameOrEmail: string, password: string) => {
     const trimmed = usernameOrEmail.trim().toLowerCase();
     if (!trimmed) {
-      throw new Error('Username is required.');
+      throw new Error('Email or username is required.');
     }
     if (!password) {
       throw new Error('Password is required.');
@@ -390,7 +390,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setFavouriteIds([]);
       return profile;
     } catch (err) {
-      throw new Error(formatFirebaseAuthError(err, 'Invalid admin username or password.'));
+      throw new Error(formatFirebaseAuthError(err, 'Invalid email or password.'));
     } finally {
       suppressListenerRef.current = false;
     }

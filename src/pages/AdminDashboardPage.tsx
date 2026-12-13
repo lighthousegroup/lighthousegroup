@@ -511,11 +511,11 @@ export function AdminDashboardPage() {
               Admin Sign In
             </h1>
             <p className="text-xs text-[#52525B] leading-relaxed">
-              Sign in with your assigned administrator username (or Firebase Auth email) and password.
+              Sign in with the email and password assigned to your team in Firebase.
             </p>
             {user && user.role !== 'admin' && (
               <p className="text-xs text-[#B91C1C]">
-                Currently signed in as {user.email || user.phone || user.name} ({user.role}). Sign out to log in with an assigned Admin username.
+                Currently signed in as {user.email || user.phone || user.name} ({user.role}). Sign out to log in with an Admin account.
               </p>
             )}
           </div>
@@ -545,7 +545,7 @@ export function AdminDashboardPage() {
               )}
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-[#52525B]">
-                  Admin Username or Auth Email
+                  Email or Username
                 </label>
                 <input
                   type="text"
@@ -553,7 +553,7 @@ export function AdminDashboardPage() {
                   autoComplete="username"
                   value={adminUsername}
                   onChange={(e) => setAdminUsername(e.target.value)}
-                  placeholder="e.g. admin or admin@admin.lighthouse.internal"
+                  placeholder="team@lighthousegroup.in"
                   className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
                 />
               </div>

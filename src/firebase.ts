@@ -79,7 +79,7 @@ export function formatFirebaseAuthError(err: unknown, fallback = 'Authentication
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return 'Invalid admin username or password.';
+      return 'Invalid email or password.';
     case 'auth/email-already-in-use':
       return 'That admin username is already assigned.';
     case 'auth/weak-password':
