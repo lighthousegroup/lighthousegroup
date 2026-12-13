@@ -42,11 +42,23 @@ export type SellerSubmissionStatus =
 export interface PublicUser {
   id: string;
   name: string;
+  username?: string;
   email: string;
   phone: string;
   city: string;
   role: UserRole;
   agentId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  active: boolean;
+  isPrimary: boolean;
+  assignedBy?: string;
   createdAt: string;
   updatedAt: string;
 }

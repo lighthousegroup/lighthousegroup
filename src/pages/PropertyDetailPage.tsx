@@ -12,11 +12,12 @@ import {
 } from 'lucide-react';
 import { fetchPropertyById, submitEnquiryOrVisit } from '../lib/firestoreService';
 import { useAuth } from '../context/AuthContext';
-import type { Property } from '../types';
+import type { Property, PublicUser } from '../types';
 import { formatArea, formatINR } from '../utils/format';
 import { LocationMap } from '../components/LocationMap';
 import { PropertyCard } from '../components/PropertyCard';
 import { EmiCalculator } from '../components/EmiCalculator';
+import { CustomerAuthModal } from '../components/CustomerAuthPanel';
 
 const VISIT_TIME_SLOTS = [
   '10:00 AM',
@@ -29,7 +30,8 @@ const VISIT_TIME_SLOTS = [
 export function PropertyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, favouriteIds, toggleFavourite, signInWithGoogle } = useAuth();
+  const { user, favouriteIds, toggleFavourite } = useAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [property, setProperty] = useState<Property | null>(null);
   const [similar, setSimilar] = useState<Property[]>([]);
@@ -103,13 +105,11 @@ export function PropertyDetailPage() {
     await toggleFavourite(property.id);
   }
 
-  async function handleEnquirySubmit(e: FormEvent) {
-    e.preventDefault();
+  async function submitEnquiryWithUser(activeUser: PublicUser) {
     if (!property) return;
     setSubmitError('');
     setSubmitting(true);
     try {
-      const activeUser = user || (await signInWithGoogle());
       await submitEnquiryOrVisit({
         customerId: activeUser.id,
         fullName: fullName || activeUser.name,
@@ -132,6 +132,17 @@ export function PropertyDetailPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleEnquirySubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!property) return;
+    setSubmitError('');
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    await submitEnquiryWithUser(user);
   }
 
   if (loading) {
@@ -521,11 +532,10 @@ export function PropertyDetailPage() {
                     </div>
                     <div className="space-y-1">
                       <label className="block text-xs font-medium text-[#52525B]">
-                        Email Address
+                        Email Address <span className="text-[#6B6862] font-normal">(optional)</span>
                       </label>
                       <input
                         type="email"
-                        required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@domain.com"
@@ -615,6 +625,15 @@ export function PropertyDetailPage() {
           </section>
         )}
       </div>
+
+      <CustomerAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        defaultName={fullName}
+        defaultPhone={phone}
+        defaultEmail={email}
+        onAuthenticated={submitEnquiryWithUser}
+      />
     </div>
   );
 }

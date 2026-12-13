@@ -1,25 +1,22 @@
-# Lighthouse Group — Security Specification (Phase 0)
+# Lighthouse Group Security Specification (Phase 0)
 
 ## Data Invariants
-1. **Default Deny**: All unmatched Firestore paths are denied by `match /{document=**} { allow read, write: if false; }`.
-2. **Verified Identity**: All authenticated writes require `request.auth != null && request.auth.token.email_verified == true`.
-3. **Admin Boundary**: Only `lighthousegroup27@gmail.com` (verified) or UIDs present in `/admins/{uid}` satisfy `isAdmin()`. Self-promotion via `/users/{uid}` `role` field or `/admins/{uid}` writes is strictly blocked.
-4. **Property Catalogue Integrity**: Active/Sold/Unavailable properties are publicly readable; Draft listings and all create/update/delete operations are restricted to `isAdmin()`.
-5. **Enquiry & Visit Ownership**: Customers can create enquiries/visits only with `customerId == request.auth.uid`, initial non-escalated status, and server timestamps (`request.time`). Visits must reference an existing `properties/{propertyId}` document.
-6. **Agent Tiered Updates**: Assigned active agents (`assignedAgentEmail == request.auth.token.email`) may update only `status`, `notes`, `followUpDate`, `preferredDate`, `preferredTime`, and `updatedAt` (with `updatedAt == request.time`), never reassigning ownership or `customerId`. Completed visits are locked against non-admin edits.
-7. **PII Isolation**: User profiles, enquiries, visits, seller submissions, and notifications enforce owner-or-admin-or-assigned-agent read/list rules; blanket `isSignedIn()` reads/lists on PII are prohibited.
-8. **Temporal Integrity & Bounded Arrays**: Every create/update validates `createdAt == request.time` / `updatedAt == request.time`, and every array (`images`, `amenities`, `notes`, `cities`) and string enforces explicit `.size()` bounds.
+1. **No Gmail / Google Admin Access**: Google Sign-In accounts (including any Gmail address) NEVER receive automatic admin privileges. Admin access requires signing in with an assigned `password` credential whose UID exists in `/admins/{uid}` with `active == true`.
+2. **One-Time Admin Bootstrap Lock**: Primary admin creation on `/admins/{uid}` is allowed without an existing admin ONLY when `/system/adminBootstrap` does not yet exist and is atomically created (`initialized == true`) in the same batch. Subsequent admin usernames can only be assigned by an active admin.
+3. **Verified Customer Identity**: Customers may authenticate via verified Google email (`email_verified == true`) or verified Firebase Phone OTP (`sign_in_provider == 'phone'` with verified `phone_number`). Self-created `/users/{uid}` profiles cannot escalate `role` to `admin` or `agent` after bootstrap.
+4. **PII & Query Isolation**: Enquiries, visits, seller submissions, notifications, favourites, and user profiles enforce owner, assigned-agent, or active-admin checks directly in `allow get` and `allow list`.
+5. **Immutable Audit & Terminal State Protection**: `createdAt`, `customerId`, and `userId` are immutable; closed enquiries and completed/cancelled visits cannot be altered by agents.
 
-## The "Dirty Dozen" Adversarial Payloads
-1. **Self-Assigned Admin Role on User Create**: `POST /users/{uid}` with `{ role: 'admin', ... }` -> DENIED.
-2. **Role Escalation on User Update**: `PATCH /users/{uid}` changing `role` from `'customer'` to `'admin'` -> DENIED.
-3. **Ghost Field Injection ("Shadow Update")**: `POST /properties/{id}` or `PATCH /enquiries/{id}` adding `{ isVerified: true }` -> DENIED (`hasOnly` check).
-4. **Unverified Email Admin Spoof**: Token with `email == 'lighthousegroup27@gmail.com'` and `email_verified == false` -> DENIED.
-5. **Path ID Poisoning**: `POST /properties/<1500-char string>` or invalid chars (`foo/bar`) -> DENIED (`isValidId`).
-6. **Non-Admin Property Creation**: Customer creating a document in `/properties/{id}` -> DENIED.
-7. **Draft Listing Read Leak**: Unauthenticated user reading `/properties/{id}` where `listingStatus == 'Draft'` -> DENIED.
-8. **Cross-Customer Enquiry Read/List (PII Leak)**: Customer A reading/listing Customer B's `/enquiries` or `/visits` -> DENIED.
-9. **Orphan Visit Creation**: Creating `/visits/{id}` with non-existent `propertyId` -> DENIED (`exists` check).
-10. **Client-Forged Timestamp**: Creating `/enquiries/{id}` with past `createdAt` instead of `request.time` -> DENIED.
-11. **Terminal Visit Mutation**: Assigned agent modifying a `/visits/{id}` already in `status == 'Completed'` -> DENIED.
-12. **Unbounded Array / Type Poisoning**: Creating `/properties/{id}` with `images` > 10 items or numeric `title` -> DENIED.
+## The "Dirty Dozen" Payloads (All Must Return PERMISSION_DENIED)
+1. Google user signing in with `lighthousegroup27@gmail.com` attempts to create/delete `/properties/{id}`.
+2. Unverified or arbitrary password user not listed in `/admins` attempts to read `/enquiries` or create `/admins/{uid}` once `/system/adminBootstrap` exists.
+3. Disabled admin (`/admins/{uid}.active == false`) attempts to update `/properties/{id}` or assign a new admin.
+4. Customer creates `/users/{uid}` with `role: 'admin'` or `role: 'agent'` via self-registration.
+5. Phone user attempts to create `/users/{otherUid}` with mismatched `phone` or `uid`.
+6. Customer injects ghost field `isAdmin: true` in `/users/{uid}` or `/enquiries/{id}`.
+7. Unauthenticated user attempts `list` on `/users`, `/enquiries`, `/visits`, or `/admins`.
+8. Customer reads `/properties/{draftId}` where `listingStatus == 'Draft'`.
+9. Customer creates `/enquiries/{id}` with pre-populated `assignedAgentId` or `notes.size() > 0`.
+10. Agent attempts to update a `Closed` enquiry or a `Completed` visit.
+11. Customer reads or deletes another customer's `/favourites/{otherUid_propId}`.
+12. Anyone attempts to update or delete `/system/adminBootstrap`.

@@ -3,13 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { ArrowRight, Search, CheckCircle2, Building2 } from 'lucide-react';
 import {
-  fetchCityCounts,
   fetchPublicProperties,
   submitEnquiryOrVisit,
 } from '../lib/firestoreService';
 import { useAuth } from '../context/AuthContext';
-import type { Property } from '../types';
+import type { Property, PublicUser } from '../types';
 import { PropertyCard } from '../components/PropertyCard';
+import { CustomerAuthModal } from '../components/CustomerAuthPanel';
 import { INDIAN_CITIES, PROPERTY_TYPES } from '../utils/format';
 
 const BUDGET_RANGES = [
@@ -20,18 +20,10 @@ const BUDGET_RANGES = [
   { label: '₹6 Cr+', min: '60000000', max: '' },
 ];
 
-const FEATURED_LOCATIONS = [
-  { city: 'Bengaluru', areas: 'Indiranagar, Sadashivanagar, Koramangala' },
-  { city: 'Mumbai', areas: 'Bandra West, Worli, Malabar Hill' },
-  { city: 'Delhi NCR', areas: 'Vasant Vihar, Golf Course Road, Panchsheel' },
-  { city: 'Hyderabad', areas: 'Jubilee Hills, Banjara Hills, Kokapet' },
-  { city: 'Pune', areas: 'Koregaon Park, Kalyani Nagar, Boat Club' },
-  { city: 'Goa', areas: 'Assagao, Siolim, Dona Paula' },
-];
-
 export function HomePage() {
   const navigate = useNavigate();
-  const { user, signInWithGoogle } = useAuth();
+  const { user } = useAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [locationQuery, setLocationQuery] = useState('');
   const [propertyType, setPropertyType] = useState('All');
@@ -40,7 +32,6 @@ export function HomePage() {
 
   const [featured, setFeatured] = useState<Property[]>([]);
   const [loadingFeatured, setLoadingFeatured] = useState(true);
-  const [cityCounts, setCityCounts] = useState<Record<string, number>>({});
 
   // Contact form state
   const [contactName, setContactName] = useState('');
@@ -63,13 +54,9 @@ export function HomePage() {
     let active = true;
     async function load() {
       try {
-        const [featuredProps, counts] = await Promise.all([
-          fetchPublicProperties({ featured: true }),
-          fetchCityCounts(),
-        ]);
+        const featuredProps = await fetchPublicProperties({ featured: true });
         if (active) {
           setFeatured(featuredProps.slice(0, 6));
-          setCityCounts(counts);
         }
       } catch {
         // Keep empty gracefully
@@ -96,12 +83,10 @@ export function HomePage() {
     navigate(`/properties?${params.toString()}`);
   }
 
-  async function handleContactSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function submitContactWithUser(activeUser: PublicUser) {
     setContactError('');
     setContactSubmitting(true);
     try {
-      const activeUser = user || (await signInWithGoogle());
       await submitEnquiryOrVisit({
         customerId: activeUser.id,
         fullName: contactName || activeUser.name,
@@ -117,6 +102,16 @@ export function HomePage() {
     } finally {
       setContactSubmitting(false);
     }
+  }
+
+  async function handleContactSubmit(e: FormEvent) {
+    e.preventDefault();
+    setContactError('');
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    await submitContactWithUser(user);
   }
 
   return (
@@ -303,42 +298,6 @@ export function HomePage() {
             ))}
           </div>
         )}
-      </section>
-
-      {/* Explore by Location */}
-      <section className="bg-[#F7F5F2] border-y border-[#E5E0D8] py-20">
-        <div className="max-w-7xl mx-auto px-6 space-y-10">
-          <div className="max-w-xl space-y-2">
-            <p className="text-xs font-medium text-[#6B6862] tracking-wider">Locations</p>
-            <h2 className="font-display text-3xl sm:text-4xl font-medium text-[#18181B]">
-              Explore properties by city
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {FEATURED_LOCATIONS.map((loc) => {
-              const count = cityCounts[loc.city] || 0;
-              return (
-                <Link
-                  key={loc.city}
-                  to={`/properties?city=${encodeURIComponent(loc.city)}`}
-                  className="group bg-white border border-[#E5E0D8] rounded-xl p-6 flex items-center justify-between gap-4 hover:border-[#1E2923] transition-colors"
-                >
-                  <div className="space-y-1">
-                    <h3 className="font-display text-2xl font-medium text-[#18181B]">
-                      {loc.city}
-                    </h3>
-                    <p className="text-xs text-[#6B6862]">{loc.areas}</p>
-                    <p className="text-xs font-medium text-[#1E2923] pt-1 tabular-nums">
-                      {count} {count === 1 ? 'Active Listing' : 'Active Listings'}
-                    </p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-[#6B6862] group-hover:text-[#18181B] group-hover:translate-x-0.5 transition-all shrink-0" />
-                </Link>
-              );
-            })}
-          </div>
-        </div>
       </section>
 
       {/* How It Works & Why Choose Us */}
@@ -569,10 +528,11 @@ export function HomePage() {
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#52525B]">Email Address</label>
+                  <label className="block text-xs font-medium text-[#52525B]">
+                    Email Address <span className="text-[#6B6862] font-normal">(optional)</span>
+                  </label>
                   <input
                     type="email"
-                    required
                     value={contactEmail}
                     onChange={(e) => setContactEmail(e.target.value)}
                     placeholder="you@domain.com"
@@ -603,6 +563,15 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      <CustomerAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        defaultName={contactName}
+        defaultPhone={contactPhone}
+        defaultEmail={contactEmail}
+        onAuthenticated={submitContactWithUser}
+      />
     </div>
   );
 }

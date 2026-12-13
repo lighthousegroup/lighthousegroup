@@ -4,10 +4,13 @@ import { CheckCircle2, ArrowRight } from 'lucide-react';
 import { submitSellerProperty } from '../lib/firestoreService';
 import { useAuth } from '../context/AuthContext';
 import { ImageUploader } from '../components/ImageUploader';
+import { CustomerAuthModal } from '../components/CustomerAuthPanel';
+import type { PublicUser } from '../types';
 import { INDIAN_CITIES, PROPERTY_TYPES, formatINR } from '../utils/format';
 
 export function SellPropertyPage() {
-  const { user, signInWithGoogle } = useAuth();
+  const { user } = useAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [ownerName, setOwnerName] = useState('');
   const [phone, setPhone] = useState('');
@@ -38,12 +41,10 @@ export function SellPropertyPage() {
     }
   }, [user]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function submitSellerWithUser(activeUser: PublicUser) {
     setError('');
     setSubmitting(true);
     try {
-      const activeUser = user || (await signInWithGoogle());
       const res = await submitSellerProperty({
         userId: activeUser.id,
         ownerName: ownerName || activeUser.name,
@@ -68,6 +69,16 @@ export function SellPropertyPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    await submitSellerWithUser(user);
   }
 
   return (
@@ -152,10 +163,10 @@ export function SellPropertyPage() {
                 {!user && (
                   <button
                     type="button"
-                    onClick={() => signInWithGoogle()}
+                    onClick={() => setAuthModalOpen(true)}
                     className="px-4 py-2 text-xs font-medium bg-[#1E2923] text-white rounded-lg hover:bg-[#2C3A32]"
                   >
-                    Sign in with Google to Prefill & Upload
+                    Verify via Gmail or Phone to Prefill
                   </button>
                 )}
               </div>
@@ -185,10 +196,11 @@ export function SellPropertyPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#52525B]">Email Address</label>
+                <label className="block text-xs font-medium text-[#52525B]">
+                  Email Address <span className="text-[#6B6862] font-normal">(optional)</span>
+                </label>
                 <input
                   type="email"
-                  required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="owner@domain.com"
@@ -336,6 +348,23 @@ export function SellPropertyPage() {
           </form>
         )}
       </section>
+
+      <CustomerAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        defaultName={ownerName}
+        defaultPhone={phone}
+        defaultEmail={email}
+        onAuthenticated={async (activeUser) => {
+          setOwnerName((p) => p || activeUser.name);
+          setPhone((p) => p || activeUser.phone);
+          setEmail((p) => p || activeUser.email);
+          if (activeUser.city) setCity(activeUser.city);
+          if (locality.trim() && description.trim() && propertySize && expectedPrice) {
+            await submitSellerWithUser(activeUser);
+          }
+        }}
+      />
     </div>
   );
 }

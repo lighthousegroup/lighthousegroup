@@ -1,25 +1,28 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
-    }
-
-    function isBootstrapAdmin() {
-      return isSignedIn() && request.auth.token.email == 'lighthousegroup27@gmail.com';
+    function isVerifiedUploader() {
+      return request.auth != null && (
+        request.auth.token.email_verified == true
+        || (
+          request.auth.token.firebase.sign_in_provider == 'phone'
+          && request.auth.token.phone_number is string
+          && request.auth.token.phone_number.size() > 0
+        )
+        || request.auth.token.firebase.sign_in_provider == 'password'
+      );
     }
 
     match /properties/{allPaths=**} {
       allow read: if true;
-      allow write: if isSignedIn()
-        && (isBootstrapAdmin() || request.auth != null)
+      allow write: if isVerifiedUploader()
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
 
     match /seller-submissions/{allPaths=**} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn()
+      allow read: if isVerifiedUploader();
+      allow write: if isVerifiedUploader()
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
     }

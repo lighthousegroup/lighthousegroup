@@ -13,6 +13,28 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isPhoneVerified() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'phone'
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number.size() > 0;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+
+    function isVerifiedUser() {
+      return isEmailVerified() || isPhoneVerified() || isAdmin();
+    }
+
+    function isAgentEmailMatch(emailField) {
+      return isEmailVerified() && emailField == request.auth.token.email;
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -25,30 +47,40 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isAdmin() {
-      return isEmailVerified() && (
-        request.auth.token.email == 'lighthousegroup27@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+    function isValidSystemBootstrap(data) {
+      return data.keys().hasAll(['initialized', 'createdAt'])
+        && data.keys().hasOnly(['initialized', 'createdAt'])
+        && data.initialized == true
+        && data.createdAt is timestamp;
     }
 
     function isValidAdminMarker(data) {
-      return data.keys().hasAll(['email', 'createdAt'])
-        && data.keys().hasOnly(['email', 'createdAt'])
-        && data.email is string
-        && data.email.size() > 0
-        && data.email.size() <= 160
-        && data.createdAt is timestamp;
+      return data.keys().hasAll(['username', 'displayName', 'active', 'isPrimary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['username', 'displayName', 'active', 'isPrimary', 'assignedBy', 'createdAt', 'updatedAt'])
+        && data.username is string
+        && data.username.size() >= 3
+        && data.username.size() <= 32
+        && data.username.matches('^[a-z0-9._\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 100
+        && data.active is bool
+        && data.isPrimary is bool
+        && (!('assignedBy' in data) || isValidId(data.assignedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidUser(data) {
       return data.keys().hasAll(['name', 'email', 'phone', 'city', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'email', 'phone', 'city', 'role', 'agentId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'username', 'email', 'phone', 'city', 'role', 'agentId', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
-        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9._\\-]+$')))
+        && data.email is string && data.email.size() <= 160
         && data.phone is string && data.phone.size() <= 24
         && data.city is string && data.city.size() <= 80
         && data.role in ['customer', 'agent', 'admin']
+        && (data.email.size() > 0 || data.phone.size() > 0 || data.role == 'admin')
         && (!('agentId' in data) || isValidId(data.agentId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -110,8 +142,9 @@ service cloud.firestore {
         ])
         && isValidId(data.customerId)
         && data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 100
-        && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 24
-        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 24
+        && data.email is string && data.email.size() <= 160
+        && (data.phone.size() > 0 || data.email.size() > 0)
         && (!('propertyId' in data) || isValidId(data.propertyId))
         && (!('propertyTitle' in data) || (data.propertyTitle is string && data.propertyTitle.size() <= 160))
         && data.source in ['property_enquiry', 'visit_request', 'seller_submission', 'general_contact']
@@ -143,8 +176,9 @@ service cloud.firestore {
         && isValidId(data.enquiryId)
         && isValidId(data.customerId)
         && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 100
-        && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 24
-        && data.customerEmail is string && data.customerEmail.size() > 0 && data.customerEmail.size() <= 160
+        && data.customerPhone is string && data.customerPhone.size() <= 24
+        && data.customerEmail is string && data.customerEmail.size() <= 160
+        && (data.customerPhone.size() > 0 || data.customerEmail.size() > 0)
         && isValidId(data.propertyId)
         && data.propertyTitle is string && data.propertyTitle.size() > 0 && data.propertyTitle.size() <= 160
         && data.propertyLocation is string && data.propertyLocation.size() > 0 && data.propertyLocation.size() <= 200
@@ -172,8 +206,9 @@ service cloud.firestore {
         ])
         && isValidId(data.userId)
         && data.ownerName is string && data.ownerName.size() > 0 && data.ownerName.size() <= 100
-        && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 24
-        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 24
+        && data.email is string && data.email.size() <= 160
+        && (data.phone.size() > 0 || data.email.size() > 0)
         && data.city is string && data.city.size() > 0 && data.city.size() <= 80
         && data.locality is string && data.locality.size() > 0 && data.locality.size() <= 120
         && data.address is string && data.address.size() <= 260
@@ -225,18 +260,59 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    match /system/{docId} {
+      allow get: if isValidId(docId) && docId == 'adminBootstrap';
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && docId == 'adminBootstrap'
+        && isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && isValidSystemBootstrap(incoming())
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/system/adminBootstrap)
+        && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid));
+      allow update, delete: if false;
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isValidId(adminId) && isAdmin() && isValidAdminMarker(incoming());
-      allow delete: if isValidId(adminId) && isAdmin();
+      allow create: if isValidId(adminId)
+        && isValidAdminMarker(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.token.firebase.sign_in_provider == 'password'
+            && request.auth.uid == adminId
+            && incoming().active == true
+            && incoming().isPrimary == true
+            && !exists(/databases/$(database)/documents/system/adminBootstrap)
+            && getAfter(/databases/$(database)/documents/system/adminBootstrap).data.initialized == true
+          )
+        );
+      allow update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminMarker(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().username == existing().username
+        && incoming().isPrimary == existing().isPrimary
+        && !(existing().isPrimary == true && incoming().active == false)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'active', 'updatedAt']);
+      allow delete: if isValidId(adminId)
+        && isAdmin()
+        && existing().isPrimary == false
+        && request.auth.uid != adminId;
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && isEmailVerified() && (request.auth.uid == userId || isAdmin());
+      allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidUser(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -244,13 +320,24 @@ service cloud.firestore {
           isAdmin()
           || (
             request.auth.uid == userId
+            && incoming().role == 'admin'
+            && request.auth.token.firebase.sign_in_provider == 'password'
+            && !exists(/databases/$(database)/documents/system/adminBootstrap)
+            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+          )
+          || (
+            request.auth.uid == userId
             && incoming().role == 'customer'
-            && incoming().email == request.auth.token.email
             && !('agentId' in incoming())
+            && !('username' in incoming())
+            && (
+              (isEmailVerified() && incoming().email == request.auth.token.email)
+              || (isPhoneVerified() && incoming().phone == request.auth.token.phone_number)
+            )
           )
         );
       allow update: if isValidId(userId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidUser(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -259,8 +346,10 @@ service cloud.firestore {
           || (
             request.auth.uid == userId
             && incoming().role == existing().role
-            && incoming().email == existing().email
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'city', 'updatedAt'])
+            && (!('username' in incoming()) || incoming().username == existing().username)
+            && (!isEmailVerified() || incoming().email == existing().email)
+            && (!isPhoneVerified() || incoming().phone == existing().phone)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'city', 'updatedAt'])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
@@ -284,18 +373,18 @@ service cloud.firestore {
     }
 
     match /enquiries/{enquiryId} {
-      allow get: if isValidId(enquiryId) && isEmailVerified() && (
+      allow get: if isValidId(enquiryId) && isVerifiedUser() && (
         isAdmin()
         || existing().customerId == request.auth.uid
-        || existing().assignedAgentEmail == request.auth.token.email
+        || isAgentEmailMatch(existing().assignedAgentEmail)
       );
-      allow list: if isEmailVerified() && (
+      allow list: if isVerifiedUser() && (
         isAdmin()
         || existing().customerId == request.auth.uid
-        || existing().assignedAgentEmail == request.auth.token.email
+        || isAgentEmailMatch(existing().assignedAgentEmail)
       );
       allow create: if isValidId(enquiryId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidEnquiry(incoming())
         && incoming().customerId == request.auth.uid
         && incoming().status in ['New', 'Visit Scheduled']
@@ -306,7 +395,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (!('propertyId' in incoming()) || exists(/databases/$(database)/documents/properties/$(incoming().propertyId)));
       allow update: if isValidId(enquiryId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidEnquiry(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().customerId == existing().customerId
@@ -315,7 +404,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            existing().assignedAgentEmail == request.auth.token.email
+            isAgentEmailMatch(existing().assignedAgentEmail)
             && existing().status != 'Closed'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'followUpDate', 'updatedAt'])
           )
@@ -324,18 +413,18 @@ service cloud.firestore {
     }
 
     match /visits/{visitId} {
-      allow get: if isValidId(visitId) && isEmailVerified() && (
+      allow get: if isValidId(visitId) && isVerifiedUser() && (
         isAdmin()
         || existing().customerId == request.auth.uid
-        || existing().assignedAgentEmail == request.auth.token.email
+        || isAgentEmailMatch(existing().assignedAgentEmail)
       );
-      allow list: if isEmailVerified() && (
+      allow list: if isVerifiedUser() && (
         isAdmin()
         || existing().customerId == request.auth.uid
-        || existing().assignedAgentEmail == request.auth.token.email
+        || isAgentEmailMatch(existing().assignedAgentEmail)
       );
       allow create: if isValidId(visitId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidVisit(incoming())
         && incoming().customerId == request.auth.uid
         && incoming().status == 'Scheduled'
@@ -345,7 +434,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
       allow update: if isValidId(visitId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidVisit(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().customerId == existing().customerId
@@ -355,7 +444,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            existing().assignedAgentEmail == request.auth.token.email
+            isAgentEmailMatch(existing().assignedAgentEmail)
             && existing().status != 'Completed'
             && existing().status != 'Cancelled'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'preferredDate', 'preferredTime', 'notes', 'updatedAt'])
@@ -365,16 +454,16 @@ service cloud.firestore {
     }
 
     match /sellerSubmissions/{submissionId} {
-      allow get: if isValidId(submissionId) && isEmailVerified() && (
+      allow get: if isValidId(submissionId) && isVerifiedUser() && (
         isAdmin()
         || existing().userId == request.auth.uid
       );
-      allow list: if isEmailVerified() && (
+      allow list: if isVerifiedUser() && (
         isAdmin()
         || existing().userId == request.auth.uid
       );
       allow create: if isValidId(submissionId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidSellerSubmission(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'Pending'
@@ -391,14 +480,14 @@ service cloud.firestore {
     }
 
     match /agents/{agentId} {
-      allow get: if isValidId(agentId) && isEmailVerified() && (
+      allow get: if isValidId(agentId) && isVerifiedUser() && (
         isAdmin()
         || existing().userId == request.auth.uid
-        || existing().email == request.auth.token.email
+        || isAgentEmailMatch(existing().email)
       );
-      allow list: if isEmailVerified() && (
+      allow list: if isVerifiedUser() && (
         isAdmin()
-        || existing().email == request.auth.token.email
+        || isAgentEmailMatch(existing().email)
       );
       allow create: if isValidId(agentId)
         && isAdmin()
@@ -406,14 +495,14 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(agentId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidAgent(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           isAdmin()
           || (
-            existing().email == request.auth.token.email
+            isAgentEmailMatch(existing().email)
             && (!('userId' in existing()) || existing().userId == request.auth.uid)
             && incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'updatedAt'])
             && incoming().userId == request.auth.uid
@@ -424,38 +513,38 @@ service cloud.firestore {
 
     match /favourites/{favouriteId} {
       allow get: if isValidId(favouriteId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && (
           (resource == null && favouriteId.split('_')[0] == request.auth.uid)
           || (resource != null && existing().userId == request.auth.uid)
         );
-      allow list: if isEmailVerified()
+      allow list: if isVerifiedUser()
         && existing().userId == request.auth.uid;
       allow create: if isValidId(favouriteId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidFavourite(incoming())
         && incoming().userId == request.auth.uid
         && favouriteId == (request.auth.uid + '_' + incoming().propertyId)
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
       allow delete: if isValidId(favouriteId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && existing().userId == request.auth.uid;
     }
 
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isEmailVerified()
+      allow list: if isVerifiedUser()
         && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(notificationId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidNotification(incoming())
         && incoming().createdAt == request.time
         && (isAdmin() || incoming().userId == request.auth.uid);
       allow update: if isValidId(notificationId)
-        && isEmailVerified()
+        && isVerifiedUser()
         && isValidNotification(incoming())
         && existing().userId == request.auth.uid
         && incoming().userId == existing().userId

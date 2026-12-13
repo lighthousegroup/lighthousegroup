@@ -2,9 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { submitEnquiryOrVisit } from '../lib/firestoreService';
 import { useAuth } from '../context/AuthContext';
+import { CustomerAuthModal } from '../components/CustomerAuthPanel';
+import type { PublicUser } from '../types';
 
 export function ContactPage() {
-  const { user, signInWithGoogle } = useAuth();
+  const { user } = useAuth();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -12,6 +14,7 @@ export function ContactPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -21,12 +24,10 @@ export function ContactPage() {
     }
   }, [user]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function submitWithUser(activeUser: PublicUser) {
     setError('');
     setSubmitting(true);
     try {
-      const activeUser = user || (await signInWithGoogle());
       await submitEnquiryOrVisit({
         customerId: activeUser.id,
         fullName: fullName || activeUser.name,
@@ -42,6 +43,16 @@ export function ContactPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    await submitWithUser(user);
   }
 
   return (
@@ -113,10 +124,11 @@ export function ContactPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#52525B]">Email Address</label>
+                  <label className="block text-xs font-medium text-[#52525B]">
+                    Email Address <span className="text-[#6B6862] font-normal">(optional)</span>
+                  </label>
                   <input
                     type="email"
-                    required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
@@ -146,6 +158,15 @@ export function ContactPage() {
           )}
         </div>
       </div>
+
+      <CustomerAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        defaultName={fullName}
+        defaultPhone={phone}
+        defaultEmail={email}
+        onAuthenticated={submitWithUser}
+      />
     </div>
   );
 }

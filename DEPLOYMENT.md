@@ -17,16 +17,17 @@ Push this repository to your GitHub account. `firebase-applet-config.json`, `pub
    - `VITE_FIREBASE_*` overrides if switching to a separate Firebase project.
 5. Click **Save and Deploy**. Every push to your GitHub branch will automatically build and deploy to Cloudflare Pages, and SPA routes (`/properties`, `/sell`, `/account`, `/admin`, `/agent`) resolve via `public/_redirects`.
 
-## 3. Allowlist Your Cloudflare Domain in Firebase Auth
-After your first Cloudflare Pages deployment (e.g. `https://lighthouse-group.pages.dev` or a custom domain):
-1. Open [Firebase Console](https://console.firebase.google.com/project/gen-lang-client-0491118524/authentication/settings).
-2. Go to **Authentication → Settings → Authorized domains → Add domain**.
-3. Add your `*.pages.dev` domain (and custom domain if configured) so Google Sign-In works seamlessly in production.
+## 3. Enable Sign-In Providers & Allowlist Domain in Firebase Auth
+1. Open [Firebase Console → Authentication → Sign-in method](https://console.firebase.google.com/project/gen-lang-client-0491118524/authentication/providers) and ensure these providers are **Enabled**:
+   - **Google** (for customer & advisor Gmail/Google sign-in and registration)
+   - **Phone** (for customer mobile number OTP sign-in and registration)
+   - **Email/Password** (used internally by Lighthouse Group's assigned Admin username login)
+2. Go to **Authentication → Settings → Authorized domains → Add domain** and add your `*.pages.dev` domain (and custom domain if configured).
 
 ## 4. Admin & Agent Access
-- **Primary Admin**: Sign in with Google at `/admin` using `lighthousegroup27@gmail.com` to add/remove properties, review seller submissions, and manage advisors.
-- **Additional Admins**: Add a document at `/admins/{uid}` (`{ email, createdAt }`) in Firestore for additional admin UIDs.
-- **Advisors / Agents**: Add an advisor's Google email in the Admin Dashboard (`/admin` → Agents) so they can sign in with Google at `/agent`.
+- **Primary Admin Setup**: On your first visit to `/admin`, create your primary Admin Username and Password (Google/Gmail sign-in is disabled for admins).
+- **Assign Additional Admin Usernames**: Once signed in at `/admin`, open **Admin Access → Assign Username** to create, disable, or remove additional administrator usernames.
+- **Advisors / Agents**: Add an advisor's Google email in the Admin Dashboard (`/admin` → Agents) so they can sign in at `/agent`.
 
 ## 5. Local Development
 1. Install dependencies: `npm install`

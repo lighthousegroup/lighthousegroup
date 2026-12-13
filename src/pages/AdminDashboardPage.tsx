@@ -17,21 +17,30 @@ import {
   ArrowRightLeft,
   ExternalLink,
   Search,
+  ShieldCheck,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
+  assignAdminAccount,
   bulkDeleteAdminProperties,
   convertSubmissionToProperty,
   deleteAdminProperty,
   fetchAdminDashboardData,
+  isAdminBootstrapInitialized,
   patchAdminProperty,
+  removeAdminAccount,
   saveAdminAgent,
   saveAdminProperty,
+  setAdminAccountActive,
   updateAdminEnquiry,
   updateAdminVisit,
   updateSellerSubmissionStatus,
 } from '../lib/firestoreService';
 import { useAuth } from '../context/AuthContext';
 import type {
+  AdminAccount,
   Agent,
   Enquiry,
   EnquiryStatus,
@@ -57,7 +66,15 @@ import {
 } from '../utils/format';
 import { ImageUploader } from '../components/ImageUploader';
 
-type AdminTab = 'overview' | 'properties' | 'enquiries' | 'visits' | 'sellers' | 'agents' | 'customers';
+type AdminTab =
+  | 'overview'
+  | 'properties'
+  | 'enquiries'
+  | 'visits'
+  | 'sellers'
+  | 'agents'
+  | 'customers'
+  | 'admins';
 
 interface AdminStats {
   totalProperties: number;
@@ -94,10 +111,24 @@ const VISIT_STATUSES: VisitStatus[] = ['Scheduled', 'Rescheduled', 'Completed', 
 const LISTING_STATUSES: ListingStatus[] = ['Active', 'Sold', 'Unavailable', 'Draft'];
 
 export function AdminDashboardPage() {
-  const { user, loading: authLoading, signInWithGoogle, logout } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    signInAdminUsername,
+    initializePrimaryAdmin,
+    changeAdminPassword,
+    logout,
+  } = useAuth();
   const navigate = useNavigate();
 
-  // Auth gate state
+  // Username-based Admin Auth Gate state (no Gmail/Google sign-in)
+  const [bootstrapChecking, setBootstrapChecking] = useState(true);
+  const [bootstrapInitialized, setBootstrapInitialized] = useState(true);
+  const [adminUsername, setAdminUsername] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [setupDisplayName, setSetupDisplayName] = useState('');
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
+  const [showGatePassword, setShowGatePassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
@@ -110,6 +141,7 @@ export function AdminDashboardPage() {
   const [submissions, setSubmissions] = useState<SellerSubmission[]>([]);
   const [agents, setAgents] = useState<AgentWithCounts[]>([]);
   const [customers, setCustomers] = useState<CustomerWithCounts[]>([]);
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -170,6 +202,18 @@ export function AdminDashboardPage() {
   });
   const [savingAgent, setSavingAgent] = useState(false);
 
+  // Assign Admin Username & Password Modal state
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignForm, setAssignForm] = useState({ displayName: '', username: '', password: '' });
+  const [showAssignPassword, setShowAssignPassword] = useState(false);
+  const [assigningAdmin, setAssigningAdmin] = useState(false);
+
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+  const [passwordSuccess, setPasswordSuccess] = useState('');
+
   const loadAllAdminData = useCallback(async () => {
     setLoadingData(true);
     setActionError('');
@@ -182,6 +226,7 @@ export function AdminDashboardPage() {
       setSubmissions(bundle.submissions);
       setAgents(bundle.agents);
       setCustomers(bundle.customers);
+      setAdminAccounts(bundle.admins);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to load dashboard data.');
     } finally {
@@ -192,21 +237,116 @@ export function AdminDashboardPage() {
   useEffect(() => {
     if (user?.role === 'admin') {
       loadAllAdminData();
+    } else if (!authLoading) {
+      let active = true;
+      setBootstrapChecking(true);
+      isAdminBootstrapInitialized()
+        .then((initialized) => {
+          if (active) setBootstrapInitialized(initialized);
+        })
+        .finally(() => {
+          if (active) setBootstrapChecking(false);
+        });
+      return () => {
+        active = false;
+      };
     }
-  }, [user, loadAllAdminData]);
+  }, [user, authLoading, loadAllAdminData]);
 
-  async function handleAdminGoogleSignIn() {
+  async function handleAdminUsernameSignIn(e: FormEvent) {
+    e.preventDefault();
     setAuthError('');
     setAuthSubmitting(true);
     try {
-      const signedIn = await signInWithGoogle();
-      if (signedIn.role !== 'admin') {
-        setAuthError('This Google account does not have administrator privileges.');
-      }
+      await signInAdminUsername(adminUsername, adminPassword);
+      setAdminPassword('');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setAuthError(err instanceof Error ? err.message : 'Invalid admin username or password.');
     } finally {
       setAuthSubmitting(false);
+    }
+  }
+
+  async function handlePrimaryAdminSetup(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    if (adminPassword !== setupConfirmPassword) {
+      setAuthError('Passwords do not match.');
+      return;
+    }
+    setAuthSubmitting(true);
+    try {
+      await initializePrimaryAdmin({
+        displayName: setupDisplayName,
+        username: adminUsername,
+        password: adminPassword,
+      });
+      setBootstrapInitialized(true);
+      setAdminPassword('');
+      setSetupConfirmPassword('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to create primary admin username.');
+    } finally {
+      setAuthSubmitting(false);
+    }
+  }
+
+  async function handleAssignAdmin(e: FormEvent) {
+    e.preventDefault();
+    if (!user) return;
+    setActionError('');
+    setAssigningAdmin(true);
+    try {
+      await assignAdminAccount(assignForm, user.id);
+      setAssignModalOpen(false);
+      setAssignForm({ displayName: '', username: '', password: '' });
+      await loadAllAdminData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to assign admin username.');
+    } finally {
+      setAssigningAdmin(false);
+    }
+  }
+
+  async function handleToggleAdminActive(admin: AdminAccount) {
+    setActionError('');
+    try {
+      await setAdminAccountActive(admin.id, !admin.active);
+      await loadAllAdminData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update admin status.');
+    }
+  }
+
+  async function handleRemoveAdmin(admin: AdminAccount) {
+    setActionError('');
+    try {
+      await removeAdminAccount(admin.id);
+      await loadAllAdminData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to remove admin username.');
+    }
+  }
+
+  async function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    setActionError('');
+    setPasswordSuccess('');
+    if (newPasswordInput !== confirmNewPasswordInput) {
+      setActionError('New passwords do not match.');
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      await changeAdminPassword(newPasswordInput);
+      setPasswordSuccess('Admin password updated successfully.');
+      setNewPasswordInput('');
+      setConfirmNewPasswordInput('');
+      setPasswordModalOpen(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setUpdatingPassword(false);
     }
   }
 
@@ -390,7 +530,7 @@ export function AdminDashboardPage() {
     }
   }
 
-  if (authLoading) {
+  if (authLoading || ((!user || user.role !== 'admin') && bootstrapChecking)) {
     return (
       <div className="min-h-screen bg-[#F7F5F2] flex items-center justify-center">
         <div className="h-8 w-40 bg-[#E5E0D8] rounded animate-pulse" />
@@ -398,7 +538,7 @@ export function AdminDashboardPage() {
     );
   }
 
-  // Gate: Require Admin Role via Firebase Google Sign-In
+  // Gate: Require Assigned Admin Username + Password (No Gmail/Google sign-in)
   if (!user || user.role !== 'admin') {
     return (
       <div className="min-h-screen bg-[#F7F5F2] flex items-center justify-center px-6 py-16">
@@ -411,14 +551,16 @@ export function AdminDashboardPage() {
           <div className="space-y-2">
             <p className="text-xs font-medium text-[#6B6862]">Protected Operations</p>
             <h1 className="font-display text-3xl font-medium text-[#18181B]">
-              Admin Desk Sign In
+              {bootstrapInitialized ? 'Admin Username Sign In' : 'Assign Primary Admin Username'}
             </h1>
             <p className="text-xs text-[#52525B] leading-relaxed">
-              Sign in with your authorized administrator Google account to add or remove properties, review seller submissions, and manage advisors.
+              {bootstrapInitialized
+                ? 'Sign in with an administrator username and password assigned in Lighthouse Group Admin Access.'
+                : 'Set up your primary administrator username and password. Once created, you can assign additional admin usernames inside the dashboard.'}
             </p>
             {user && user.role !== 'admin' && (
               <p className="text-xs text-[#B91C1C]">
-                Currently signed in as {user.email} ({user.role}). Administrator privileges are required to view this dashboard.
+                Currently signed in as {user.email || user.phone || user.name} ({user.role}). Sign out to log in with an assigned Admin username.
               </p>
             )}
           </div>
@@ -428,9 +570,9 @@ export function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => logout()}
-                className="w-full py-2.5 bg-[#1E2923] text-white text-sm font-medium rounded-lg"
+                className="w-full py-2.5 bg-[#1E2923] text-white text-sm font-medium rounded-lg hover:bg-[#2C3A32]"
               >
-                Sign Out & Switch Google Account
+                Sign Out & Switch to Admin Login
               </button>
               <Link
                 to={user.role === 'agent' ? '/agent' : '/account'}
@@ -439,23 +581,131 @@ export function AdminDashboardPage() {
                 Return to Your Portal
               </Link>
             </div>
-          ) : (
-            <div className="space-y-4">
-              {authError && <p className="text-xs text-[#B91C1C]">{authError}</p>}
+          ) : bootstrapInitialized ? (
+            <form onSubmit={handleAdminUsernameSignIn} className="space-y-4">
+              {authError && (
+                <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs rounded-lg">
+                  {authError}
+                </div>
+              )}
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Admin Username</label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={adminUsername}
+                  onChange={(e) => setAdminUsername(e.target.value)}
+                  placeholder="Enter assigned username"
+                  className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Password</label>
+                <div className="relative">
+                  <input
+                    type={showGatePassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                    placeholder="Enter password"
+                    className="w-full h-11 pl-3.5 pr-10 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGatePassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B6862]"
+                    aria-label="Toggle password visibility"
+                  >
+                    {showGatePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
               <button
-                type="button"
-                onClick={handleAdminGoogleSignIn}
+                type="submit"
                 disabled={authSubmitting}
                 className="w-full py-3 bg-[#1E2923] text-white text-sm font-medium rounded-lg hover:bg-[#2C3A32] disabled:opacity-60"
               >
-                {authSubmitting ? 'Connecting to Google...' : 'Continue with Google'}
+                {authSubmitting ? 'Signing In...' : 'Sign In to Admin Desk'}
               </button>
               <div className="text-center">
                 <Link to="/" className="text-xs text-[#6B6862] hover:text-[#18181B]">
                   Return to Public Website
                 </Link>
               </div>
-            </div>
+            </form>
+          ) : (
+            <form onSubmit={handlePrimaryAdminSetup} className="space-y-4">
+              {authError && (
+                <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs rounded-lg">
+                  {authError}
+                </div>
+              )}
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={setupDisplayName}
+                  onChange={(e) => setSetupDisplayName(e.target.value)}
+                  placeholder="Primary administrator name"
+                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">
+                  Primary Admin Username
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={adminUsername}
+                  onChange={(e) => setAdminUsername(e.target.value)}
+                  placeholder="e.g. lighthouse_admin"
+                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
+                />
+                <p className="text-[11px] text-[#6B6862]">
+                  3–32 characters: lowercase letters, numbers, dots, underscores, or hyphens.
+                </p>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Password (min 8 chars)</label>
+                <input
+                  type={showGatePassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="Create a strong password"
+                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Confirm Password</label>
+                <input
+                  type={showGatePassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={setupConfirmPassword}
+                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="w-full py-3 bg-[#1E2923] text-white text-sm font-medium rounded-lg hover:bg-[#2C3A32] disabled:opacity-60"
+              >
+                {authSubmitting ? 'Creating Primary Admin...' : 'Create Primary Admin & Enter'}
+              </button>
+              <div className="text-center">
+                <Link to="/" className="text-xs text-[#6B6862] hover:text-[#18181B]">
+                  Return to Public Website
+                </Link>
+              </div>
+            </form>
           )}
         </div>
       </div>
@@ -470,6 +720,7 @@ export function AdminDashboardPage() {
     { id: 'sellers', label: 'Seller Submissions', icon: Building2, count: submissions.length },
     { id: 'agents', label: 'Agents', icon: UserCheck, count: agents.length },
     { id: 'customers', label: 'Customers', icon: Users, count: customers.length },
+    { id: 'admins', label: 'Admin Access', icon: ShieldCheck, count: adminAccounts.length },
   ];
 
   const agentLookup = Object.fromEntries(agents.map((a) => [a.id, a]));
@@ -527,7 +778,9 @@ export function AdminDashboardPage() {
         <div className="p-4 border-t border-[#EFECE6] hidden lg:block space-y-3">
           <div className="text-xs">
             <p className="font-medium text-[#18181B] truncate">{user.name}</p>
-            <p className="text-[#6B6862] truncate">{user.email}</p>
+            <p className="text-[#6B6862] truncate">
+              {user.username ? `@${user.username}` : 'Administrator'}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             <Link
@@ -557,7 +810,11 @@ export function AdminDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E0D8] pb-5">
           <div>
             <h1 className="font-display text-3xl font-medium text-[#18181B] capitalize">
-              {tab === 'sellers' ? 'Seller Submissions' : tab}
+              {tab === 'sellers'
+                ? 'Seller Submissions'
+                : tab === 'admins'
+                  ? 'Admin Access'
+                  : tab}
             </h1>
           </div>
           <div className="flex items-center gap-3">
@@ -591,8 +848,42 @@ export function AdminDashboardPage() {
                 <span>Add Agent</span>
               </button>
             )}
+            {tab === 'admins' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasswordSuccess('');
+                    setActionError('');
+                    setPasswordModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#E5E0D8] bg-white text-[#18181B] rounded-lg hover:bg-[#F7F5F2]"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Change Password</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionError('');
+                    setAssignForm({ displayName: '', username: '', password: '' });
+                    setAssignModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1E2923] text-white rounded-lg hover:bg-[#2C3A32]"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Assign Username</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
+
+        {passwordSuccess && (
+          <div className="border border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] rounded-lg p-3.5 text-xs">
+            {passwordSuccess}
+          </div>
+        )}
 
         {actionError && (
           <div className="border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] rounded-lg p-3.5 text-xs">
@@ -1305,7 +1596,7 @@ export function AdminDashboardPage() {
               </table>
             </div>
           )
-        ) : (
+        ) : tab === 'customers' ? (
           <div className="bg-white border border-[#E5E0D8] rounded-xl overflow-x-auto">
             {customers.length === 0 ? (
               <div className="p-12 text-center text-sm text-[#6B6862]">
@@ -1328,7 +1619,9 @@ export function AdminDashboardPage() {
                       <td className="py-3 px-4">
                         <div className="font-medium text-[#18181B]">{c.name}</div>
                         <div className="text-[#6B6862]">
-                          {c.email} {c.phone ? `· ${c.phone}` : ''}
+                          {c.email && c.phone
+                            ? `${c.email} · ${c.phone}`
+                            : c.email || c.phone || '—'}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-[#52525B]">{c.city || '—'}</td>
@@ -1340,6 +1633,76 @@ export function AdminDashboardPage() {
                 </tbody>
               </table>
             )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="bg-white border border-[#E5E0D8] rounded-xl overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E5E0D8] text-[11px] font-medium text-[#6B6862]">
+                    <th className="py-3 px-4">Administrator</th>
+                    <th className="py-3 px-4">Assigned Username</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Created</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE6] text-xs">
+                  {adminAccounts.map((adm) => (
+                    <tr key={adm.id}>
+                      <td className="py-3 px-4 font-medium text-[#18181B]">
+                        {adm.displayName}
+                        {adm.id === user.id && (
+                          <span className="ml-2 text-[10px] font-normal text-[#6B6862]">(You)</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[#18181B]">@{adm.username}</td>
+                      <td className="py-3 px-4 text-[#52525B]">
+                        {adm.isPrimary ? 'Primary Admin' : 'Assigned Admin'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${
+                            adm.active
+                              ? 'bg-[#F0FDF4] text-[#166534]'
+                              : 'bg-[#FEF2F2] text-[#991B1B]'
+                          }`}
+                        >
+                          {adm.active ? 'Active' : 'Disabled'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-[#6B6862]">{formatDate(adm.createdAt)}</td>
+                      <td className="py-3 px-4 text-right space-x-2">
+                        {!adm.isPrimary && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAdminActive(adm)}
+                              className="px-2.5 py-1 border border-[#E5E0D8] rounded hover:bg-[#F7F5F2]"
+                            >
+                              {adm.active ? 'Disable' : 'Enable'}
+                            </button>
+                            {adm.id !== user.id && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveAdmin(adm)}
+                                className="px-2.5 py-1 border border-[#FECACA] text-[#B91C1C] rounded hover:bg-[#FEF2F2]"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-[#6B6862]">
+              Google / Gmail sign-in is disabled for administration. Only usernames assigned here can sign in at <span className="font-mono">/admin</span>.
+            </p>
           </div>
         )}
       </main>
@@ -1911,6 +2274,152 @@ export function AdminDashboardPage() {
                 Confirm Remove
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Assign New Admin Username Modal */}
+      {assignModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E5E0D8] rounded-xl w-full max-w-md p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#EFECE6] pb-3">
+              <h3 className="font-display text-2xl font-medium text-[#18181B]">
+                Assign Admin Username
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAssignModalOpen(false)}
+                className="p-1 rounded hover:bg-[#F7F5F2]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAssignAdmin} className="space-y-4">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={assignForm.displayName}
+                  onChange={(e) => setAssignForm({ ...assignForm, displayName: e.target.value })}
+                  placeholder="e.g. Rohan Mehta"
+                  className="w-full h-10 px-3 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Username</label>
+                <input
+                  type="text"
+                  required
+                  value={assignForm.username}
+                  onChange={(e) => setAssignForm({ ...assignForm, username: e.target.value })}
+                  placeholder="e.g. rohan_admin"
+                  className="w-full h-10 px-3 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg"
+                />
+                <p className="text-[11px] text-[#6B6862]">
+                  3–32 characters: letters, numbers, dots, underscores, or hyphens.
+                </p>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">
+                  Initial Password (min 8 chars)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showAssignPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    value={assignForm.password}
+                    onChange={(e) => setAssignForm({ ...assignForm, password: e.target.value })}
+                    placeholder="Assign initial password"
+                    className="w-full h-10 pl-3 pr-10 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAssignPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B6862]"
+                  >
+                    {showAssignPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAssignModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium border border-[#E5E0D8] rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={assigningAdmin}
+                  className="px-4 py-2 text-xs font-medium bg-[#1E2923] text-white rounded-lg disabled:opacity-60"
+                >
+                  {assigningAdmin ? 'Assigning...' : 'Assign Username'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Change Admin Password Modal */}
+      {passwordModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E5E0D8] rounded-xl w-full max-w-sm p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EFECE6] pb-3">
+              <h3 className="font-display text-2xl font-medium text-[#18181B]">
+                Change Password
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPasswordModalOpen(false)}
+                className="p-1 rounded hover:bg-[#F7F5F2]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleChangePassword} className="space-y-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">New Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  className="w-full h-10 px-3 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">Confirm Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmNewPasswordInput}
+                  onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
+                  className="w-full h-10 px-3 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium border border-[#E5E0D8] rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingPassword}
+                  className="px-4 py-2 text-xs font-medium bg-[#1E2923] text-white rounded-lg disabled:opacity-60"
+                >
+                  {updatingPassword ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

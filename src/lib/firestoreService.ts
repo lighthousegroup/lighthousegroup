@@ -13,9 +13,20 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from '../firebase';
+import {
+  adminUsernameToAuthEmail,
+  createSecondaryProvisionerAuth,
+  db,
+  formatFirebaseAuthError,
+  handleFirestoreError,
+  normalizeAdminUsername,
+  OperationType,
+  storage,
+} from '../firebase';
 import type {
+  AdminAccount,
   Agent,
   AppNotification,
   Enquiry,
@@ -178,11 +189,25 @@ function mapUser(id: string, data: Record<string, unknown>): PublicUser {
   return {
     id,
     name: String(data.name || ''),
+    username: data.username ? String(data.username) : undefined,
     email: String(data.email || ''),
     phone: String(data.phone || ''),
     city: String(data.city || ''),
     role: (data.role as PublicUser['role']) || 'customer',
     agentId: data.agentId ? String(data.agentId) : undefined,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function mapAdminAccount(id: string, data: Record<string, unknown>): AdminAccount {
+  return {
+    id,
+    username: String(data.username || ''),
+    displayName: String(data.displayName || ''),
+    active: Boolean(data.active),
+    isPrimary: Boolean(data.isPrimary),
+    assignedBy: data.assignedBy ? String(data.assignedBy) : undefined,
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -622,16 +647,20 @@ export async function fetchAccountDashboard(uid: string): Promise<{
 
 export async function updateUserProfile(
   uid: string,
-  patch: { name: string; phone: string; city: string }
+  patch: { name: string; phone: string; email?: string; city: string }
 ): Promise<PublicUser> {
   const path = `users/${uid}`;
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    const updates: Record<string, unknown> = {
       name: cleanStr(patch.name, 100),
       phone: cleanStr(patch.phone, 24),
       city: cleanStr(patch.city, 80),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (patch.email !== undefined) {
+      updates.email = cleanStr(patch.email, 160).toLowerCase();
+    }
+    await updateDoc(doc(db, 'users', uid), updates);
     const updatedSnap = await getDoc(doc(db, 'users', uid));
     return mapUser(updatedSnap.id, updatedSnap.data() || {});
   } catch (error) {
@@ -756,17 +785,28 @@ export interface AdminDashboardBundle {
   submissions: SellerSubmission[];
   agents: (Agent & { enquiryCount: number; visitCount: number; completedVisits: number })[];
   customers: (PublicUser & { enquiryCount: number; visitCount: number })[];
+  admins: AdminAccount[];
+}
+
+export async function isAdminBootstrapInitialized(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'system', 'adminBootstrap'));
+    return snap.exists() && snap.data()?.initialized === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchAdminDashboardData(): Promise<AdminDashboardBundle> {
   try {
-    const [propSnap, enqSnap, visSnap, subSnap, agSnap, userSnap] = await Promise.all([
+    const [propSnap, enqSnap, visSnap, subSnap, agSnap, userSnap, adminSnap] = await Promise.all([
       getDocs(query(collection(db, 'properties'), limit(200))),
       getDocs(query(collection(db, 'enquiries'), limit(200))),
       getDocs(query(collection(db, 'visits'), limit(200))),
       getDocs(query(collection(db, 'sellerSubmissions'), limit(150))),
       getDocs(query(collection(db, 'agents'), limit(100))),
       getDocs(query(collection(db, 'users'), limit(200))),
+      getDocs(query(collection(db, 'admins'), limit(50))),
     ]);
 
     const properties = propSnap.docs
@@ -801,9 +841,26 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardBundle> {
       .filter((u) => u.role === 'customer')
       .map((u) => ({
         ...u,
-        enquiryCount: enquiries.filter((e) => e.customerId === u.id || e.email === u.email).length,
-        visitCount: visits.filter((v) => v.customerId === u.id || v.customerEmail === u.email).length,
+        enquiryCount: enquiries.filter(
+          (e) =>
+            e.customerId === u.id ||
+            (u.email && e.email === u.email) ||
+            (u.phone && e.phone === u.phone)
+        ).length,
+        visitCount: visits.filter(
+          (v) =>
+            v.customerId === u.id ||
+            (u.email && v.customerEmail === u.email) ||
+            (u.phone && v.customerPhone === u.phone)
+        ).length,
       }));
+
+    const admins = adminSnap.docs
+      .map((d) => mapAdminAccount(d.id, d.data()))
+      .sort((a, b) => {
+        if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
 
     return {
       stats: {
@@ -822,6 +879,7 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardBundle> {
       submissions,
       agents,
       customers,
+      admins,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'admin_dashboard');
@@ -1139,3 +1197,80 @@ export async function toggleAdminAgentActive(id: string, active: boolean): Promi
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+export async function assignAdminAccount(
+  input: { displayName: string; username: string; password: string },
+  assignedByUid: string
+): Promise<void> {
+  const username = normalizeAdminUsername(input.username);
+  const displayName = cleanStr(input.displayName, 100);
+  if (!displayName) throw new Error('Display name is required.');
+  if (input.password.length < 8) {
+    throw new Error('Password must be at least 8 characters long.');
+  }
+
+  const { secondaryAuth, cleanup } = await createSecondaryProvisionerAuth();
+  let newUid = '';
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      adminUsernameToAuthEmail(username),
+      input.password
+    );
+    newUid = cred.user.uid;
+    await signOut(secondaryAuth);
+  } catch (err) {
+    await cleanup().catch(() => {});
+    throw new Error(formatFirebaseAuthError(err, 'Unable to assign admin username.'));
+  }
+  await cleanup().catch(() => {});
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'admins', newUid), {
+    username,
+    displayName,
+    active: true,
+    isPrimary: false,
+    assignedBy: assignedByUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'users', newUid), {
+    name: displayName,
+    username,
+    email: '',
+    phone: '',
+    city: '',
+    role: 'admin',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `admins/${newUid}`);
+  }
+}
+
+export async function setAdminAccountActive(adminId: string, active: boolean): Promise<void> {
+  const path = `admins/${adminId}`;
+  try {
+    await updateDoc(doc(db, 'admins', adminId), {
+      active,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeAdminAccount(adminId: string): Promise<void> {
+  const path = `admins/${adminId}`;
+  try {
+    await deleteDoc(doc(db, 'admins', adminId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

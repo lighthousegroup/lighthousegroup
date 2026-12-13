@@ -20,7 +20,7 @@ interface AccountDashboardData {
 }
 
 export function AccountPage() {
-  const { user, loading: authLoading, logout, updateUserLocal } = useAuth();
+  const { user, firebaseUser, loading: authLoading, logout, updateUserLocal } = useAuth();
   const navigate = useNavigate();
 
   const [tab, setTab] = useState<'favourites' | 'enquiries' | 'visits' | 'profile'>('favourites');
@@ -29,9 +29,13 @@ export function AccountPage() {
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [city, setCity] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
+
+  const isPhoneLocked = Boolean(firebaseUser?.phoneNumber);
+  const isEmailLocked = Boolean(firebaseUser?.emailVerified && firebaseUser?.email);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -43,6 +47,7 @@ export function AccountPage() {
     if (user) {
       setName(user.name);
       setPhone(user.phone || '');
+      setEmail(user.email || '');
       setCity(user.city || '');
     }
   }, [user]);
@@ -72,8 +77,19 @@ export function AccountPage() {
     setSavingProfile(true);
     setProfileSaved(false);
     try {
-      const updated = await updateUserProfile(user.id, { name, phone, city });
-      updateUserLocal({ ...user, name: updated.name, phone: updated.phone, city: updated.city });
+      const updated = await updateUserProfile(user.id, {
+        name,
+        phone: isPhoneLocked ? user.phone : phone,
+        email: isEmailLocked ? undefined : email,
+        city,
+      });
+      updateUserLocal({
+        ...user,
+        name: updated.name,
+        phone: updated.phone,
+        email: updated.email,
+        city: updated.city,
+      });
       setProfileSaved(true);
     } finally {
       setSavingProfile(false);
@@ -111,7 +127,11 @@ export function AccountPage() {
             <h1 className="font-display text-3xl sm:text-4xl font-medium text-[#18181B]">
               Welcome, {user.name}
             </h1>
-            <p className="text-xs text-[#6B6862]">{user.email}</p>
+            <p className="text-xs text-[#6B6862]">
+              {user.email && user.phone
+                ? `${user.email} · ${user.phone}`
+                : user.email || user.phone || (user.username ? `@${user.username}` : '')}
+            </p>
           </div>
 
           <div className="flex items-center gap-3">
@@ -312,12 +332,28 @@ export function AccountPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#52525B]">Phone Number</label>
+                <label className="block text-xs font-medium text-[#52525B]">
+                  Phone Number {isPhoneLocked && <span className="text-[#1E2923]">(Verified)</span>}
+                </label>
                 <input
                   type="tel"
                   value={phone}
+                  disabled={isPhoneLocked}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg"
+                  className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg disabled:opacity-70"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#52525B]">
+                  Email Address {isEmailLocked && <span className="text-[#1E2923]">(Verified)</span>}
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  disabled={isEmailLocked}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Optional contact email"
+                  className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg disabled:opacity-70"
                 />
               </div>
               <div className="space-y-1">

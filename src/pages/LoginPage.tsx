@@ -1,15 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { CustomerAuthPanel } from '../components/CustomerAuthPanel';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
-  const { user, signInWithGoogle } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect');
-
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const initialMode = searchParams.get('mode') === 'register' ? 'register' : 'signin';
 
   useEffect(() => {
     if (user) {
@@ -25,31 +24,10 @@ export function LoginPage() {
     }
   }, [user, navigate, redirect]);
 
-  async function handleGoogleSignIn() {
-    setError('');
-    setSubmitting(true);
-    try {
-      const signedIn = await signInWithGoogle();
-      if (redirect) {
-        navigate(redirect, { replace: true });
-      } else if (signedIn.role === 'admin') {
-        navigate('/admin', { replace: true });
-      } else if (signedIn.role === 'agent') {
-        navigate('/agent', { replace: true });
-      } else {
-        navigate('/account', { replace: true });
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
-    <div className="min-h-[80vh] bg-[#F7F5F2] flex items-center justify-center px-6 py-16">
+    <div className="min-h-[82vh] bg-[#F7F5F2] flex items-center justify-center px-6 py-16">
       <div className="w-full max-w-md bg-white border border-[#E5E0D8] rounded-xl p-7 sm:p-9 space-y-6">
-        <div className="pb-2">
+        <div className="pb-1">
           <img
             src="/assets/aistudio/Minimalist_Red_Lighthouse_Logo_d23d0353.png"
             alt="Lighthouse Group"
@@ -58,26 +36,30 @@ export function LoginPage() {
         </div>
         <div className="space-y-1.5">
           <h1 className="font-display text-3xl font-medium text-[#18181B]">
-            Sign in to Lighthouse Group
+            Lighthouse Group Account
           </h1>
           <p className="text-xs text-[#6B6862] leading-relaxed">
-            Use your Google account to save favourite residences, track enquiries, and manage scheduled property viewings.
+            Sign in or register using Gmail / Google or Mobile OTP verification to save residences, track enquiries, and manage viewings.
           </p>
         </div>
 
-        {error && <p className="text-xs text-[#B91C1C]">{error}</p>}
-
-        <button
-          type="button"
-          onClick={handleGoogleSignIn}
-          disabled={submitting}
-          className="w-full py-3 px-4 bg-[#1E2923] text-white text-sm font-medium rounded-lg hover:bg-[#2C3A32] transition-colors disabled:opacity-60 flex items-center justify-center gap-3"
-        >
-          <span>{submitting ? 'Connecting to Google...' : 'Continue with Google'}</span>
-        </button>
+        <CustomerAuthPanel
+          initialMode={initialMode}
+          onSuccess={(signedIn) => {
+            if (redirect) {
+              navigate(redirect, { replace: true });
+            } else if (signedIn.role === 'admin') {
+              navigate('/admin', { replace: true });
+            } else if (signedIn.role === 'agent') {
+              navigate('/agent', { replace: true });
+            } else {
+              navigate('/account', { replace: true });
+            }
+          }}
+        />
 
         <div className="pt-4 border-t border-[#EFECE6] flex items-center justify-between gap-3 text-xs text-[#6B6862]">
-          <span>Team or property admin?</span>
+          <span>Team or operations?</span>
           <div className="flex items-center gap-2">
             <Link
               to="/agent"
@@ -89,7 +71,7 @@ export function LoginPage() {
               to="/admin"
               className="px-3 py-1.5 font-medium text-[#18181B] border border-[#E5E0D8] rounded-lg hover:bg-[#F7F5F2] transition-colors"
             >
-              Admin Portal
+              Admin Login
             </Link>
           </div>
         </div>
