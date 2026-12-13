@@ -1,15 +1,5 @@
 {
   "entities": {
-    "SystemAdminBootstrap": {
-      "title": "SystemAdminBootstrap",
-      "description": "Immutable sentinel document locking primary admin initialization after first admin creation.",
-      "type": "object",
-      "properties": {
-        "initialized": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["initialized", "createdAt"]
-    },
     "AdminMarker": {
       "title": "AdminMarker",
       "description": "Assigned administrator username and active status record linked to a Firebase Auth UID.",
@@ -248,10 +238,6 @@
     }
   },
   "firestore": {
-    "/system/{docId}": {
-      "schema": { "$ref": "#/entities/SystemAdminBootstrap" },
-      "description": "Immutable admin bootstrap initialization lock (/system/adminBootstrap)."
-    },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
       "description": "Assigned admin usernames and active status verified by isAdmin()."

@@ -24,7 +24,7 @@ service cloud.firestore {
       return isSignedIn()
         && request.auth.token.firebase.sign_in_provider == 'password'
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('active', true) == true;
     }
 
     function isVerifiedUser() {
@@ -45,13 +45,6 @@ service cloud.firestore {
 
     function existing() {
       return resource.data;
-    }
-
-    function isValidSystemBootstrap(data) {
-      return data.keys().hasAll(['initialized', 'createdAt'])
-        && data.keys().hasOnly(['initialized', 'createdAt'])
-        && data.initialized == true
-        && data.createdAt is timestamp;
     }
 
     function isValidAdminMarker(data) {
@@ -260,39 +253,14 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    match /system/{docId} {
-      allow get: if isValidId(docId) && docId == 'adminBootstrap';
-      allow list: if false;
-      allow create: if isValidId(docId)
-        && docId == 'adminBootstrap'
-        && isSignedIn()
-        && request.auth.token.firebase.sign_in_provider == 'password'
-        && isValidSystemBootstrap(incoming())
-        && incoming().createdAt == request.time
-        && !exists(/databases/$(database)/documents/system/adminBootstrap)
-        && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid));
-      allow update, delete: if false;
-    }
-
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(adminId)
+        && isAdmin()
         && isValidAdminMarker(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || (
-            isSignedIn()
-            && request.auth.token.firebase.sign_in_provider == 'password'
-            && request.auth.uid == adminId
-            && incoming().active == true
-            && incoming().isPrimary == true
-            && !exists(/databases/$(database)/documents/system/adminBootstrap)
-            && getAfter(/databases/$(database)/documents/system/adminBootstrap).data.initialized == true
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(adminId)
         && isAdmin()
         && isValidAdminMarker(incoming())
@@ -304,7 +272,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'active', 'updatedAt']);
       allow delete: if isValidId(adminId)
         && isAdmin()
-        && existing().isPrimary == false
+        && existing().get('isPrimary', false) == false
         && request.auth.uid != adminId;
     }
 
@@ -318,13 +286,6 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin()
-          || (
-            request.auth.uid == userId
-            && incoming().role == 'admin'
-            && request.auth.token.firebase.sign_in_provider == 'password'
-            && !exists(/databases/$(database)/documents/system/adminBootstrap)
-            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
-          )
           || (
             request.auth.uid == userId
             && incoming().role == 'customer'

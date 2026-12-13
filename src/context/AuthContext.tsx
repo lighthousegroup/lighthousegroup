@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  createUserWithEmailAndPassword,
   onAuthStateChanged,
   RecaptchaVerifier,
   signInWithEmailAndPassword,
@@ -31,7 +30,6 @@ import {
   Timestamp,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import {
   adminUsernameToAuthEmail,
@@ -40,7 +38,6 @@ import {
   formatFirebaseAuthError,
   googleProvider,
   handleFirestoreError,
-  normalizeAdminUsername,
   normalizePhoneE164,
   OperationType,
 } from '../firebase';
@@ -66,12 +63,7 @@ interface AuthContextValue {
     otpCode: string,
     hint?: RegistrationHint
   ) => Promise<PublicUser>;
-  signInAdminUsername: (username: string, password: string) => Promise<PublicUser>;
-  initializePrimaryAdmin: (input: {
-    displayName: string;
-    username: string;
-    password: string;
-  }) => Promise<PublicUser>;
+  signInAdminUsername: (usernameOrEmail: string, password: string) => Promise<PublicUser>;
   changeAdminPassword: (newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   toggleFavourite: (propertyId: string) => Promise<boolean>;
@@ -111,10 +103,11 @@ async function resolveUserProfile(
   if (isPasswordAdminSession) {
     try {
       const adminSnap = await getDoc(doc(db, 'admins', uid));
-      if (adminSnap.exists() && adminSnap.data()?.active === true) {
+      if (adminSnap.exists() && adminSnap.data()?.active !== false) {
         isAdminUser = true;
-        adminUsername = String(adminSnap.data()?.username || '');
-        adminDisplayName = String(adminSnap.data()?.displayName || '');
+        const rawEmailName = fbUser.email ? fbUser.email.split('@')[0] : 'admin';
+        adminUsername = String(adminSnap.data()?.username || rawEmailName);
+        adminDisplayName = String(adminSnap.data()?.displayName || adminUsername || 'Administrator');
       }
     } catch {
       isAdminUser = false;
@@ -331,7 +324,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw new Error('Unable to verify your phone profile.');
         }
 
-        // If user entered registration name/email/city and profile previously had defaults, update them
         if (hint && (hint.name?.trim() || hint.city?.trim() || hint.email?.trim())) {
           const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
           let changed = false;
@@ -373,11 +365,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const signInAdminUsername = useCallback(async (usernameInput: string, password: string) => {
-    const authEmail = adminUsernameToAuthEmail(usernameInput);
+  const signInAdminUsername = useCallback(async (usernameOrEmail: string, password: string) => {
+    const trimmed = usernameOrEmail.trim().toLowerCase();
+    if (!trimmed) {
+      throw new Error('Username is required.');
+    }
     if (!password) {
       throw new Error('Password is required.');
     }
+    const authEmail = trimmed.includes('@') ? trimmed : adminUsernameToAuthEmail(trimmed);
 
     suppressListenerRef.current = true;
     try {
@@ -385,7 +381,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const profile = await resolveUserProfile(cred.user);
       if (!profile || profile.role !== 'admin') {
         await signOut(auth);
-        throw new Error('This admin username is disabled or does not have administrator access.');
+        throw new Error(
+          `Signed in to Firebase Auth (UID: ${cred.user.uid}), but no active document exists at admins/${cred.user.uid} in Firestore.`
+        );
       }
       setFirebaseUser(cred.user);
       setUser(profile);
@@ -397,73 +395,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       suppressListenerRef.current = false;
     }
   }, []);
-
-  const initializePrimaryAdmin = useCallback(
-    async (input: { displayName: string; username: string; password: string }) => {
-      const username = normalizeAdminUsername(input.username);
-      const displayName = input.displayName.trim().slice(0, 100);
-      if (!displayName) throw new Error('Full name is required.');
-      if (input.password.length < 8) {
-        throw new Error('Password must be at least 8 characters long.');
-      }
-
-      suppressListenerRef.current = true;
-      try {
-        const cred = await createUserWithEmailAndPassword(
-          auth,
-          adminUsernameToAuthEmail(username),
-          input.password
-        );
-        const uid = cred.user.uid;
-
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'system', 'adminBootstrap'), {
-          initialized: true,
-          createdAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'admins', uid), {
-          username,
-          displayName,
-          active: true,
-          isPrimary: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'users', uid), {
-          name: displayName,
-          username,
-          email: '',
-          phone: '',
-          city: '',
-          role: 'admin',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-
-        const profile: PublicUser = {
-          id: uid,
-          name: displayName,
-          username,
-          email: '',
-          phone: '',
-          city: '',
-          role: 'admin',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        setFirebaseUser(cred.user);
-        setUser(profile);
-        setFavouriteIds([]);
-        return profile;
-      } catch (err) {
-        throw new Error(formatFirebaseAuthError(err, 'Unable to initialize primary admin account.'));
-      } finally {
-        suppressListenerRef.current = false;
-      }
-    },
-    []
-  );
 
   const changeAdminPassword = useCallback(async (newPassword: string) => {
     if (!auth.currentUser) throw new Error('Not signed in.');
@@ -516,7 +447,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sendPhoneOtp,
         verifyPhoneOtp,
         signInAdminUsername,
-        initializePrimaryAdmin,
         changeAdminPassword,
         logout,
         toggleFavourite,

@@ -201,11 +201,12 @@ function mapUser(id: string, data: Record<string, unknown>): PublicUser {
 }
 
 function mapAdminAccount(id: string, data: Record<string, unknown>): AdminAccount {
+  const username = String(data.username || id);
   return {
     id,
-    username: String(data.username || ''),
-    displayName: String(data.displayName || ''),
-    active: Boolean(data.active),
+    username,
+    displayName: String(data.displayName || data.username || 'Administrator'),
+    active: data.active !== false,
     isPrimary: Boolean(data.isPrimary),
     assignedBy: data.assignedBy ? String(data.assignedBy) : undefined,
     createdAt: toIsoString(data.createdAt),
@@ -786,15 +787,6 @@ export interface AdminDashboardBundle {
   agents: (Agent & { enquiryCount: number; visitCount: number; completedVisits: number })[];
   customers: (PublicUser & { enquiryCount: number; visitCount: number })[];
   admins: AdminAccount[];
-}
-
-export async function isAdminBootstrapInitialized(): Promise<boolean> {
-  try {
-    const snap = await getDoc(doc(db, 'system', 'adminBootstrap'));
-    return snap.exists() && snap.data()?.initialized === true;
-  } catch {
-    return false;
-  }
 }
 
 export async function fetchAdminDashboardData(): Promise<AdminDashboardBundle> {

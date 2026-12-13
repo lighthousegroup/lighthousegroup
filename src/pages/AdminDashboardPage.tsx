@@ -28,7 +28,6 @@ import {
   convertSubmissionToProperty,
   deleteAdminProperty,
   fetchAdminDashboardData,
-  isAdminBootstrapInitialized,
   patchAdminProperty,
   removeAdminAccount,
   saveAdminAgent,
@@ -115,19 +114,14 @@ export function AdminDashboardPage() {
     user,
     loading: authLoading,
     signInAdminUsername,
-    initializePrimaryAdmin,
     changeAdminPassword,
     logout,
   } = useAuth();
   const navigate = useNavigate();
 
-  // Username-based Admin Auth Gate state (no Gmail/Google sign-in)
-  const [bootstrapChecking, setBootstrapChecking] = useState(true);
-  const [bootstrapInitialized, setBootstrapInitialized] = useState(true);
+  // Username-based Admin Auth Gate state (Sign In only; no Gmail/Google sign-in)
   const [adminUsername, setAdminUsername] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
-  const [setupDisplayName, setSetupDisplayName] = useState('');
-  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
   const [showGatePassword, setShowGatePassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -237,21 +231,8 @@ export function AdminDashboardPage() {
   useEffect(() => {
     if (user?.role === 'admin') {
       loadAllAdminData();
-    } else if (!authLoading) {
-      let active = true;
-      setBootstrapChecking(true);
-      isAdminBootstrapInitialized()
-        .then((initialized) => {
-          if (active) setBootstrapInitialized(initialized);
-        })
-        .finally(() => {
-          if (active) setBootstrapChecking(false);
-        });
-      return () => {
-        active = false;
-      };
     }
-  }, [user, authLoading, loadAllAdminData]);
+  }, [user, loadAllAdminData]);
 
   async function handleAdminUsernameSignIn(e: FormEvent) {
     e.preventDefault();
@@ -262,30 +243,6 @@ export function AdminDashboardPage() {
       setAdminPassword('');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Invalid admin username or password.');
-    } finally {
-      setAuthSubmitting(false);
-    }
-  }
-
-  async function handlePrimaryAdminSetup(e: FormEvent) {
-    e.preventDefault();
-    setAuthError('');
-    if (adminPassword !== setupConfirmPassword) {
-      setAuthError('Passwords do not match.');
-      return;
-    }
-    setAuthSubmitting(true);
-    try {
-      await initializePrimaryAdmin({
-        displayName: setupDisplayName,
-        username: adminUsername,
-        password: adminPassword,
-      });
-      setBootstrapInitialized(true);
-      setAdminPassword('');
-      setSetupConfirmPassword('');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to create primary admin username.');
     } finally {
       setAuthSubmitting(false);
     }
@@ -530,7 +487,7 @@ export function AdminDashboardPage() {
     }
   }
 
-  if (authLoading || ((!user || user.role !== 'admin') && bootstrapChecking)) {
+  if (authLoading) {
     return (
       <div className="min-h-screen bg-[#F7F5F2] flex items-center justify-center">
         <div className="h-8 w-40 bg-[#E5E0D8] rounded animate-pulse" />
@@ -538,7 +495,7 @@ export function AdminDashboardPage() {
     );
   }
 
-  // Gate: Require Assigned Admin Username + Password (No Gmail/Google sign-in)
+  // Gate: Sign In Only with Assigned Admin Username / Auth Email + Password (No Gmail/Google sign-in)
   if (!user || user.role !== 'admin') {
     return (
       <div className="min-h-screen bg-[#F7F5F2] flex items-center justify-center px-6 py-16">
@@ -551,12 +508,10 @@ export function AdminDashboardPage() {
           <div className="space-y-2">
             <p className="text-xs font-medium text-[#6B6862]">Protected Operations</p>
             <h1 className="font-display text-3xl font-medium text-[#18181B]">
-              {bootstrapInitialized ? 'Admin Username Sign In' : 'Assign Primary Admin Username'}
+              Admin Sign In
             </h1>
             <p className="text-xs text-[#52525B] leading-relaxed">
-              {bootstrapInitialized
-                ? 'Sign in with an administrator username and password assigned in Lighthouse Group Admin Access.'
-                : 'Set up your primary administrator username and password. Once created, you can assign additional admin usernames inside the dashboard.'}
+              Sign in with your assigned administrator username (or Firebase Auth email) and password.
             </p>
             {user && user.role !== 'admin' && (
               <p className="text-xs text-[#B91C1C]">
@@ -581,7 +536,7 @@ export function AdminDashboardPage() {
                 Return to Your Portal
               </Link>
             </div>
-          ) : bootstrapInitialized ? (
+          ) : (
             <form onSubmit={handleAdminUsernameSignIn} className="space-y-4">
               {authError && (
                 <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs rounded-lg">
@@ -589,14 +544,16 @@ export function AdminDashboardPage() {
                 </div>
               )}
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#52525B]">Admin Username</label>
+                <label className="block text-xs font-medium text-[#52525B]">
+                  Admin Username or Auth Email
+                </label>
                 <input
                   type="text"
                   required
                   autoComplete="username"
                   value={adminUsername}
                   onChange={(e) => setAdminUsername(e.target.value)}
-                  placeholder="Enter assigned username"
+                  placeholder="e.g. admin or admin@admin.lighthouse.internal"
                   className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
                 />
               </div>
@@ -628,77 +585,6 @@ export function AdminDashboardPage() {
                 className="w-full py-3 bg-[#1E2923] text-white text-sm font-medium rounded-lg hover:bg-[#2C3A32] disabled:opacity-60"
               >
                 {authSubmitting ? 'Signing In...' : 'Sign In to Admin Desk'}
-              </button>
-              <div className="text-center">
-                <Link to="/" className="text-xs text-[#6B6862] hover:text-[#18181B]">
-                  Return to Public Website
-                </Link>
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={handlePrimaryAdminSetup} className="space-y-4">
-              {authError && (
-                <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs rounded-lg">
-                  {authError}
-                </div>
-              )}
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#52525B]">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={setupDisplayName}
-                  onChange={(e) => setSetupDisplayName(e.target.value)}
-                  placeholder="Primary administrator name"
-                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#52525B]">
-                  Primary Admin Username
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={adminUsername}
-                  onChange={(e) => setAdminUsername(e.target.value)}
-                  placeholder="e.g. lighthouse_admin"
-                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
-                />
-                <p className="text-[11px] text-[#6B6862]">
-                  3–32 characters: lowercase letters, numbers, dots, underscores, or hyphens.
-                </p>
-              </div>
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#52525B]">Password (min 8 chars)</label>
-                <input
-                  type={showGatePassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="Create a strong password"
-                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#52525B]">Confirm Password</label>
-                <input
-                  type={showGatePassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  value={setupConfirmPassword}
-                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full h-10 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={authSubmitting}
-                className="w-full py-3 bg-[#1E2923] text-white text-sm font-medium rounded-lg hover:bg-[#2C3A32] disabled:opacity-60"
-              >
-                {authSubmitting ? 'Creating Primary Admin...' : 'Create Primary Admin & Enter'}
               </button>
               <div className="text-center">
                 <Link to="/" className="text-xs text-[#6B6862] hover:text-[#18181B]">

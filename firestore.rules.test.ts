@@ -10,7 +10,7 @@ export const DIRTY_DOZEN_CASES = [
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: 'Random email/password user cannot self-bootstrap admin after lock exists',
+    name: 'Random email/password user cannot self-create admin document',
     auth: { uid: 'attacker-1', token: { firebase: { sign_in_provider: 'password' } } },
     operation: 'create',
     path: 'admins/attacker-1',
@@ -85,10 +85,10 @@ export const DIRTY_DOZEN_CASES = [
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: 'Nobody can update or delete system/adminBootstrap sentinel',
+    name: 'Admin cannot delete their own admins/{uid} document',
     auth: { uid: 'admin-1', token: { firebase: { sign_in_provider: 'password' } } },
     operation: 'delete',
-    path: 'system/adminBootstrap',
+    path: 'admins/admin-1',
     expected: 'PERMISSION_DENIED',
   },
 ];

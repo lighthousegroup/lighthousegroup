@@ -25,8 +25,11 @@ Push this repository to your GitHub account. `firebase-applet-config.json`, `pub
 2. Go to **Authentication → Settings → Authorized domains → Add domain** and add your `*.pages.dev` domain (and custom domain if configured).
 
 ## 4. Admin & Agent Access
-- **Primary Admin Setup**: On your first visit to `/admin`, create your primary Admin Username and Password (Google/Gmail sign-in is disabled for admins).
-- **Assign Additional Admin Usernames**: Once signed in at `/admin`, open **Admin Access → Assign Username** to create, disable, or remove additional administrator usernames.
+- **Create Admin Usernames in Firebase Console**:
+  1. In **Firebase Console → Authentication → Users**, click **Add user** with `<username>@admin.lighthouse.internal` (for example `admin@admin.lighthouse.internal`) and a password, or use any email + password, then copy the **User UID**.
+  2. In **Firestore Database (`ai-studio-lighthouse-30338469-700e-4795-8c4e-c690ab2bc282`)**, create a document in the `admins` collection whose **Document ID** is that **User UID**, with fields `username` (e.g. `admin`) and `displayName` (e.g. `Eshaan`).
+  3. Sign in at `/admin` using the username (e.g. `admin`) or full email and password (Google/Gmail sign-in is disabled for admins).
+- **Assign Additional Admin Usernames**: Once signed in at `/admin`, open **Admin Access → Assign Username** (or add another user in Firebase Console) to manage additional administrator usernames.
 - **Advisors / Agents**: Add an advisor's Google email in the Admin Dashboard (`/admin` → Agents) so they can sign in at `/agent`.
 
 ## 5. Local Development
