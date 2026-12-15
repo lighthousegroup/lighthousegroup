@@ -2,7 +2,7 @@
 
 ## Data Invariants
 1. **No Gmail / Google Admin Access**: Google Sign-In accounts (including any Gmail address) NEVER receive automatic admin privileges. Admin access requires signing in with an assigned `password` credential whose UID exists in `/admins/{uid}` with `active == true`.
-2. **Strict Admin Allowlist (No Client Self-Bootstrap)**: Creating documents on `/admins/{uid}` is strictly restricted to active existing admins (`isAdmin()`). Initial/primary admin accounts are provisioned directly in Firebase Console (`Authentication → Users` + Firestore `admins/{uid}`), and `/admin` exposes Sign In only.
+2. **Strict Admin Allowlist (No Client Self-Bootstrap)**: Creating documents on `/admins/{uid}` is restricted to active existing admins (`isAdmin()`) or first-time password sign-in from the explicitly allowlisted team emails (`eshaan@xcomm.in`, `ashwin@xcomm.in`). `/admin` exposes Sign In only.
 3. **Verified Customer Identity**: Customers may authenticate via verified Google email (`email_verified == true`) or verified Firebase Phone OTP (`sign_in_provider == 'phone'` with verified `phone_number`). Self-created `/users/{uid}` profiles cannot escalate `role` to `admin` or `agent`.
 4. **PII & Query Isolation**: Enquiries, visits, seller submissions, notifications, favourites, and user profiles enforce owner, assigned-agent, or active-admin checks directly in `allow get` and `allow list`.
 5. **Immutable Audit & Terminal State Protection**: `createdAt`, `customerId`, and `userId` are immutable; closed enquiries and completed/cancelled visits cannot be altered by agents.

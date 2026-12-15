@@ -553,7 +553,7 @@ export function AdminDashboardPage() {
                   autoComplete="username"
                   value={adminUsername}
                   onChange={(e) => setAdminUsername(e.target.value)}
-                  placeholder="team@lighthousegroup.in"
+                  placeholder="eshaan@xcomm.in"
                   className="w-full h-11 px-3.5 text-sm bg-[#F7F5F2] border border-[#E5E0D8] rounded-lg focus:outline-none focus:border-[#1E2923]"
                 />
               </div>

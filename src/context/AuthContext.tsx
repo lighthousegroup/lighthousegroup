@@ -44,6 +44,8 @@ import {
 import { fetchUserFavouriteIds, toggleUserFavourite } from '../lib/firestoreService';
 import type { PublicUser, UserRole } from '../types';
 
+export const ALLOWLISTED_ADMIN_EMAILS = ['eshaan@xcomm.in', 'ashwin@xcomm.in'] as const;
+
 export interface RegistrationHint {
   name?: string;
   city?: string;
@@ -101,16 +103,41 @@ async function resolveUserProfile(
   let adminDisplayName: string | undefined;
 
   if (isPasswordAdminSession) {
+    const rawEmail = fbUser.email ? fbUser.email.trim().toLowerCase() : '';
+    const isAllowlistedEmail = (ALLOWLISTED_ADMIN_EMAILS as readonly string[]).includes(rawEmail);
+    const prefix = rawEmail.split('@')[0] || 'admin';
+    const safeUsername = prefix.replace(/[^a-z0-9._-]/g, '_').slice(0, 32).padEnd(3, '0');
+    const safeDisplayName = prefix.charAt(0).toUpperCase() + prefix.slice(1);
+
+    if (isAllowlistedEmail) {
+      isAdminUser = true;
+      adminUsername = safeUsername;
+      adminDisplayName = safeDisplayName;
+    }
+
     try {
-      const adminSnap = await getDoc(doc(db, 'admins', uid));
-      if (adminSnap.exists() && adminSnap.data()?.active !== false) {
-        isAdminUser = true;
-        const rawEmailName = fbUser.email ? fbUser.email.split('@')[0] : 'admin';
-        adminUsername = String(adminSnap.data()?.username || rawEmailName);
-        adminDisplayName = String(adminSnap.data()?.displayName || adminUsername || 'Administrator');
+      const adminRef = doc(db, 'admins', uid);
+      const adminSnap = await getDoc(adminRef);
+      if (adminSnap.exists()) {
+        if (adminSnap.data()?.active === false) {
+          isAdminUser = false;
+        } else {
+          isAdminUser = true;
+          adminUsername = String(adminSnap.data()?.username || safeUsername);
+          adminDisplayName = String(adminSnap.data()?.displayName || adminUsername || 'Administrator');
+        }
+      } else if (isAllowlistedEmail) {
+        await setDoc(adminRef, {
+          username: safeUsername,
+          displayName: safeDisplayName,
+          active: true,
+          isPrimary: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
       }
     } catch {
-      isAdminUser = false;
+      // Keep allowlisted admin status if admins/{uid} read fails transiently
     }
 
     if (!isAdminUser) {
@@ -161,9 +188,10 @@ async function resolveUserProfile(
     if (userSnap.exists()) {
       userData = userSnap.data();
     } else {
+      const adminEmail = isAdminUser && fbUser.email ? fbUser.email.trim().toLowerCase().slice(0, 160) : '';
       const newProfile: Record<string, unknown> = {
         name: fallbackName,
-        email: verifiedEmail || (hint?.email ? hint.email.trim().toLowerCase().slice(0, 160) : ''),
+        email: verifiedEmail || adminEmail || (hint?.email ? hint.email.trim().toLowerCase().slice(0, 160) : ''),
         phone: fbUser.phoneNumber || '',
         city: (hint?.city || '').trim().slice(0, 80),
         role: isAdminUser ? 'admin' : 'customer',
@@ -373,7 +401,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!password) {
       throw new Error('Password is required.');
     }
-    const authEmail = trimmed.includes('@') ? trimmed : adminUsernameToAuthEmail(trimmed);
+    const matchedAllowlisted = !trimmed.includes('@')
+      ? ALLOWLISTED_ADMIN_EMAILS.find((email) => email.split('@')[0] === trimmed)
+      : undefined;
+    const authEmail = trimmed.includes('@')
+      ? trimmed
+      : matchedAllowlisted || adminUsernameToAuthEmail(trimmed);
 
     suppressListenerRef.current = true;
     try {

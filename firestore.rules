@@ -20,11 +20,21 @@ service cloud.firestore {
         && request.auth.token.phone_number.size() > 0;
     }
 
+    function isAllowlistedAdminEmail() {
+      return request.auth.token.email is string
+        && request.auth.token.email.lower() in ['eshaan@xcomm.in', 'ashwin@xcomm.in'];
+    }
+
     function isAdmin() {
       return isSignedIn()
         && request.auth.token.firebase.sign_in_provider == 'password'
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('active', true) == true;
+        && (
+          isAllowlistedAdminEmail()
+          || (
+            exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('active', true) == true
+          )
+        );
     }
 
     function isVerifiedUser() {
